@@ -12,3 +12,5 @@ __pycache__/
 *.pyc
 polling.log
 polling_defaults.json
+# The app, if the setup is run right here
+/GameCube Adapter as Xbox Controllers/

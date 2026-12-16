@@ -1,0 +1,14 @@
+This app comes with these programs. They are unmodified, belong to their authors and keep their own licenses.
+
+Python, by the Python Software Foundation
+https://www.python.org
+
+ViGEmBus, by Nefarius, with its client library as packaged in vgamepad
+https://github.com/nefarius/ViGEmBus
+https://pypi.org/project/vgamepad
+
+Zadig, by Akeo Consulting (source code: https://github.com/pbatard/libwdi)
+https://zadig.akeo.ie
+
+HIDUSBF, by LordOfMice (SweetLow)
+https://github.com/LordOfMice/hidusbf

@@ -5,6 +5,7 @@ any game can use. The other adapter is left alone for another program. The conve
 is done by gamecube_xbox.py, started here as its own program so this window can never
 slow it down.
 """
+import faulthandler
 import importlib.util
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 import ctypes
 import threading
 import time
+import traceback
 import zipfile
 import webbrowser
 import winreg
@@ -27,9 +29,15 @@ LOOK_EVERY_MS = 1000
 NL = chr(10)
 GUIDE = "#2b4a7a"
 TITLE = "GameCube adapter as Xbox controllers"
+VERSION = "1.0.0"
 ICON = os.path.join(HERE, "icon.ico")
 POLLING_LOG = os.path.join(HERE, "polling.log")
-DEFAULTS = os.path.join(HERE, "polling_defaults.json")      # adapter ID -> the rate last set on it
+# Settings live with the user's other app data, not in the program's folder.
+DATA = os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "GameCubeAdapterToXbox")
+ERROR_LOG = os.path.join(DATA, "errors.log")
+CRASH_LOG = os.path.join(DATA, "crash.log")     # when Python itself goes down
+OLD_DEFAULTS = os.path.join(HERE, "polling_defaults.json")  # where versions before 1.0 kept them
+DEFAULTS = os.path.join(DATA, "polling_defaults.json")      # adapter ID -> the rate last set on it
 RATE_OF = {1: "1000", 2: "500", 4: "250", 8: "125"}         # milliseconds between polls -> rate
 EMPTY = "#3a3d47"
 PROJECT_PAGE = "https://github.com/jam9876/MeleeTriples-2x-Gamecube-Adapter-P5-P6"
@@ -45,11 +53,41 @@ def load_script():
 
 
 def load_defaults():
+    for path in (DEFAULTS, OLD_DEFAULTS):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return {str(k): str(v) for k, v in json.load(f).items() if str(v) in RATE_OF.values()}
+        except (OSError, ValueError, AttributeError):
+            pass
+    return {}
+
+
+def log_error():
+    """This program has no console, so an unexpected error goes into a file."""
     try:
-        with open(DEFAULTS, encoding="utf-8") as f:
-            return {str(k): str(v) for k, v in json.load(f).items() if str(v) in RATE_OF.values()}
-    except (OSError, ValueError, AttributeError):
-        return {}
+        os.makedirs(DATA, exist_ok=True)
+        if os.path.exists(ERROR_LOG) and os.path.getsize(ERROR_LOG) > 500_000:
+            os.remove(ERROR_LOG)
+        with open(ERROR_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} version {VERSION}{NL}{traceback.format_exc()}{NL}")
+    except OSError:
+        pass
+
+
+def make_report(window_log="", adapters=()):
+    """Writes the report to the Desktop and opens it. Returns its path."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import report
+    hidusbf = os.path.join(os.environ.get("SystemRoot", "C:/Windows"), "System32", "drivers", "hidusbf.sys")
+    facts = [("ViGEmBus", "installed" if xbox_driver_installed() else "NOT installed"),
+             ("HIDUSBF", "installed" if os.path.exists(hidusbf) else "not installed")]
+    facts += [("Adapter", line) for line in adapters] or [("Adapter", "none seen")]
+    path = report.save(report.build(VERSION, facts, window_log, [
+        ("Errors", ERROR_LOG), ("Crashes", CRASH_LOG), ("Polling rate changes", POLLING_LOG),
+        ("Setup", os.path.join(DATA, "setup.log"))]))
+    os.startfile(path)
+    return path
 
 
 def xbox_driver_installed():
@@ -118,6 +156,9 @@ class App:
         self.polling = set_polling
         self.tray = tray.Tray(ICON, TITLE)
         self.hidden = False     # minimized to the tray
+        self.closing = False
+        self.last_error = None
+        root.report_callback_exception = lambda *error: self.unexpected()
         self.asking = None      # the "close or minimize?" box while it's open
         self.rows = {}          # instance -> widgets
         self.order = []         # instances in the order they were first seen: Adapter 1, 2, ...
@@ -169,8 +210,13 @@ class App:
                   command=self.thousand_hz).pack(side="left", padx=8)
         tk.Button(extras, text="Open Zadig (adapter driver)...", font=("Segoe UI", 9),
                   command=self.zadig).pack(side="left")
-        tk.Button(extras, text="GitHub", font=("Segoe UI", 9),
-                  command=lambda: webbrowser.open(PROJECT_PAGE)).pack(side="right", padx=(8, 0))
+        extras.pack_configure(pady=(0, 8))
+        about = tk.Frame(root, bg=BG)
+        about.pack(fill="x", padx=16, pady=(0, 14))
+        tk.Button(about, text="Report a problem...", font=("Segoe UI", 9), command=self.report).pack(side="left")
+        tk.Button(about, text="About", font=("Segoe UI", 9), command=self.about).pack(side="left", padx=8)
+        tk.Button(about, text="GitHub", font=("Segoe UI", 9),
+                  command=lambda: webbrowser.open(PROJECT_PAGE)).pack(side="left")
         root.protocol("WM_DELETE_WINDOW", self.ask_close)
         self.watch_tray()
         self.tick()
@@ -227,13 +273,28 @@ class App:
                 box.configure(text=f"Port {port}" + NL + "plugged in", bg="#2f9e55", fg=TEXT)
 
     def tick(self):
+        try:
+            self.look()
+        except Exception:       # one bad look must not stop the ones after it
+            self.unexpected()
+        if not self.closing:
+            self.root.after(LOOK_EVERY_MS, self.tick)
+
+    def unexpected(self):
+        if self.closing:
+            return
+        log_error()
+        error = repr(sys.exc_info()[1])
+        if error != self.last_error:        # said once, not every second
+            self.last_error = error
+            self.say(f"Something unexpected happened: {error}{NL}Press Report a problem to make a file about it that you can send.")
+
+    def look(self):
         self.read_child()
         if self.quiet_until:
             self.polling_result()
-            self.root.after(LOOK_EVERY_MS, self.tick)
             return
         if self.hidden:         # nobody is looking: leave the adapters alone
-            self.root.after(LOOK_EVERY_MS, self.tick)
             return
         try:
             present = dict(self.script.list_adapters())
@@ -274,7 +335,6 @@ class App:
                     text += NL + self.speed_text(instance, *speed)
                 self.paint(instance, "#5a4a16" if held else CARD, text, "Use as Xbox controllers",
                            self.active is None)
-        self.root.after(LOOK_EVERY_MS, self.tick)
 
     def speed_text(self, instance, polls, fresh=0):
         """Polls a second, and the most new-data updates a second seen lately (only moving a
@@ -338,6 +398,7 @@ class App:
         self.defaults[instance] = rate
         self.say(f"Adapter {number}: {rate} is now its default polling rate.")
         try:
+            os.makedirs(os.path.dirname(DEFAULTS), exist_ok=True)
             with open(DEFAULTS, "w", encoding="utf-8") as f:
                 json.dump(self.defaults, f, indent=1)
         except OSError as error:
@@ -573,6 +634,30 @@ class App:
             if ctypes.windll.shell32.ShellExecuteW(None, "runas", os.path.join(HERE, tools[-1]), None, HERE, 1) <= 32:
                 self.say("Zadig was not opened (permission was not given).")
 
+    def report(self):
+        if not messagebox.askokcancel("Report a problem", "This makes a text file on your Desktop and opens it. It lists your "
+                                      "Windows version, your adapters and what this app did lately. Your name is left out." + NL + NL +
+                                      "Nothing is sent by itself. Write what happened at the top, save it, then send the file "
+                                      "to the person who gave you this app."):
+            return
+        adapters = []
+        for instance in self.order:
+            if instance in self.rows:
+                said = self.rows[instance][2]["text"].replace(NL, " ")
+                adapters.append(f"{instance} | set to {self.live.get(instance) or 'unknown'} | {said}")
+        try:
+            self.say("The report is on your Desktop: " + os.path.basename(make_report(self.log.get("1.0", "end"), adapters)))
+        except OSError as error:
+            messagebox.showerror("Report a problem", f"The report couldn't be made: {error}")
+
+    def about(self):
+        try:
+            with open(os.path.join(HERE, "CREDITS.txt"), encoding="utf-8") as f:
+                credits = f.read().strip()
+        except OSError:
+            credits = ""
+        messagebox.showinfo("About", f"{TITLE}{NL}Version {VERSION}{NL}{NL}{credits}")
+
     def say(self, line):
         self.log.configure(state="normal")
         self.log.insert("end", line + "\n")
@@ -647,9 +732,11 @@ class App:
                 self.show()
         except queue.Empty:
             pass
-        self.root.after(150, self.watch_tray)
+        if not self.closing:
+            self.root.after(150, self.watch_tray)
 
     def quit(self):
+        self.closing = True
         if self.child is not None:
             self.stop()
         self.tray.close()
@@ -665,15 +752,25 @@ def main():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GameCubeAdapterToXbox")
     except (ImportError, OSError, AttributeError):
         pass
+    crash_log = None
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        crash_log = open(CRASH_LOG, "a", encoding="utf-8")
+        faulthandler.enable(crash_log)
+    except OSError:
+        pass
     root = tk.Tk()
     try:
         script = load_script()
         if not script.HAVE_USB:
             raise RuntimeError("This needs Windows.")
         App(root, script)
-    except Exception as error:      # shown, because this program has no console window
+    except Exception as error:      # logged and shown, because this program has no console window
+        log_error()
         root.withdraw()
-        messagebox.showerror("GameCube adapter as Xbox controllers", f"Couldn't start:{NL}{error}")
+        if messagebox.askyesno(TITLE, f"The app couldn't start:{NL}{error}{NL}{NL}Make a report file that you can send "
+                               "to the person who gave you this app?"):
+            make_report()
         return 1
     root.mainloop()
     return 0

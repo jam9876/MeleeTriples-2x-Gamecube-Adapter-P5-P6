@@ -30,7 +30,15 @@ If a stick or trigger acts up, let go of everything, then hold X + Y + Start for
 ## Get it running
 
 Run `GameCubeXboxSetup.exe`. It installs the app, a Start menu entry (and a Desktop shortcut if you want one), and Python and the Xbox controller
-driver if they're missing. If anything still has to be set up, the app shows the next step with a button for it.
+driver if they're missing. It lists each program first. The app goes
+into a folder next to the setup file, unless you pick another. To remove it, use Windows Settings > Apps;
+it asks which of the other programs and drivers to remove too.
+For a silent install: `GameCubeXboxSetup.exe /quiet [/desktop] [/dir FOLDER]`. If anything still has to be set up, the app shows the next step with a button for it.
+
+## Problems
+
+**Report a problem** in the app makes a text file on the Desktop, without the user's name, to read through and
+send. The app never sends anything by itself.
 
 ## What it needs
 
@@ -53,7 +61,10 @@ The setup file can carry all of these.
 | `app/gamecube_xbox.py` | Reads the adapter and feeds the Xbox controllers |
 | `app/xbox_gui.pyw` | The window |
 | `app/set_polling.py` | Sets one adapter's polling rate through HIDUSBF |
+| `app/remove_drivers.py` | Takes out the HIDUSBF and WinUSB drivers when uninstalling |
+| `app/report.py` | Makes the problem report |
 | `app/tray.py` | The icon by the clock |
+| `app/CREDITS.txt` | Who made the programs it comes with |
 | `app/icon.ico` | The app's icon, drawn by `setup/make_icon.ps1` |
 | `app/xbox_launcher.cs` | Source of the small `.exe` that opens the window |
 | `setup/` | Builds the installer |
@@ -68,10 +79,9 @@ Third-party files are not stored here. Put them in `app/`:
 - optional: `zadig-2.9.exe` from https://zadig.akeo.ie
 - optional: the python.org Windows installer, in `app/offline/`
 
-Then, from this folder in a command prompt:
+Set `VERSION` in `app/xbox_gui.pyw`, then, from this folder in a command prompt:
 
 ```
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /r:System.Windows.Forms.dll /win32icon:app\icon.ico "/out:app\GameCube Adapter as Xbox Controllers.exe" app\xbox_launcher.cs
 py setup\build.py
 ```
 
