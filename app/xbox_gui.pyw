@@ -1,0 +1,393 @@
+"""A small window for the Xbox controller mode: one button per GameCube adapter (Wii U mode).
+
+Press an adapter's button and every controller plugged into it becomes an Xbox controller that
+any game can use. The other adapter is left alone for another program. The converting itself
+is done by gamecube_xbox.py, started here as its own program so this window can never
+slow it down.
+"""
+import importlib.util
+import os
+import queue
+import subprocess
+import sys
+import ctypes
+import threading
+import time
+import zipfile
+import webbrowser
+import tkinter as tk
+from tkinter import messagebox
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "gamecube_xbox.py")
+NO_WINDOW = 0x08000000
+LOOK_EVERY_MS = 1000
+NL = chr(10)
+HIDUSBF_PAGE = "https://github.com/LordOfMice/hidusbf"
+BG, CARD, LIVE, TEXT, DIM = "#1e1f24", "#2b2d35", "#1f4d2e", "#f2f2f2", "#a8abb5"
+
+
+def load_script():
+    spec = importlib.util.spec_from_file_location("gamecube_xbox", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def python_exe():
+    folder = os.path.dirname(sys.executable)
+    plain = os.path.join(folder, "python.exe")
+    return plain if os.path.exists(plain) else sys.executable
+
+
+def look_at(script, instance, path):
+    """Open a free adapter for a moment. Returns ("free", ports with a controller, ports with a
+    button held, updates a second), ("busy", ...) if another program has it, or ("problem", text, ...)."""
+    if path is None:
+        return "problem", "No WinUSB driver (install it with Zadig).", None, None
+    try:
+        adapter = script.GCAdapter(instance, path)
+    except OSError as error:
+        if getattr(error, "winerror", None) == script.ERROR_ACCESS_DENIED:
+            return "busy", None, None, None
+        return "problem", error.strerror or "can't be opened", None, None
+    try:
+        ports, held = [], []
+        for _ in range(4):
+            length = adapter.read()
+            if length >= script.REPORT_SIZE and adapter.buf[0] == 0x21:
+                for port in range(4):
+                    base = 1 + 9 * port
+                    if adapter.buf[base] & 0x30:
+                        ports.append(port + 1)
+                        if adapter.buf[base + 1] or adapter.buf[base + 2] & 0x0F:
+                            held.append(port + 1)
+                break
+        speed = None
+        if length:                       # time some more updates: the polling rate, and how many were new
+            count, fresh, start, last = 0, 0, time.perf_counter(), bytes(adapter.buf)
+            while count < 64 and time.perf_counter() - start < 0.15:
+                if adapter.read():
+                    count += 1
+                    now = bytes(adapter.buf)
+                    if now != last:
+                        fresh, last = fresh + 1, now
+            if count:
+                took = time.perf_counter() - start
+                speed = round(count / took), round(fresh / took)
+        return "free", ports, held, speed
+    except OSError:
+        return "problem", "was unplugged", None, None
+    finally:
+        adapter.close()
+
+
+class App:
+    def __init__(self, root, script):
+        self.root, self.script = root, script
+        self.rows = {}          # instance -> widgets
+        self.order = []         # instances in the order they were first seen: Adapter 1, 2, ...
+        self.child = None       # the converting program
+        self.active = None      # instance being converted
+        self.lines = queue.Queue()
+        self.status = {}        # instance -> last lines the converting program said
+        self.fresh = {}         # instance -> new-data updates a second, the last ten readings
+        self.speed = {}         # instance -> measured updates a second while converting
+
+        root.title("GameCube adapter as Xbox controllers")
+        root.configure(bg=BG)
+        root.minsize(560, 0)
+        tk.Label(root, text="Pick the adapter whose controllers become Xbox controllers",
+                 bg=BG, fg=TEXT, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=16, pady=(14, 2))
+        tk.Label(root, text="Not sure which is which? Hold A on a controller: its adapter lights up below.\n"
+                            "The other adapter stays free for another program.",
+                 bg=BG, fg=DIM, font=("Segoe UI", 9), justify="left").pack(anchor="w", padx=16)
+        self.box = tk.Frame(root, bg=BG)
+        self.box.pack(fill="x", padx=16, pady=10)
+        self.none = tk.Label(self.box, text="No GameCube adapter in Wii U mode is plugged in.",
+                             bg=BG, fg=DIM, font=("Segoe UI", 10))
+        self.log = tk.Text(root, height=7, bg="#15161a", fg=DIM, font=("Consolas", 9), relief="flat",
+                           state="disabled", wrap="word")
+        self.log.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        extras = tk.Frame(root, bg=BG)
+        extras.pack(fill="x", padx=16, pady=(0, 14))
+        tk.Button(extras, text="Install Xbox controller driver (ViGEmBus)", font=("Segoe UI", 9),
+                  command=self.setup_driver).pack(side="left")
+        tk.Button(extras, text="Open HIDUSBF...", font=("Segoe UI", 9),
+                  command=self.thousand_hz).pack(side="left", padx=8)
+        tk.Button(extras, text="Open Zadig (adapter driver)...", font=("Segoe UI", 9),
+                  command=self.zadig).pack(side="left")
+        root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.tick()
+
+    # ---- the list of adapters ------------------------------------------------------------
+    def row(self, instance):
+        if instance not in self.order:
+            self.order.append(instance)
+        number = self.order.index(instance) + 1
+        frame = tk.Frame(self.box, bg=CARD, padx=12, pady=10)
+        name = tk.Label(frame, text=f"Adapter {number}", bg=CARD, fg=TEXT, font=("Segoe UI", 12, "bold"))
+        name.grid(row=0, column=0, sticky="w")
+        info = tk.Label(frame, text="", bg=CARD, fg=DIM, font=("Segoe UI", 10), justify="left", anchor="w")
+        info.grid(row=1, column=0, sticky="w")
+        button = tk.Button(frame, text="Use as Xbox controllers", width=22, font=("Segoe UI", 10, "bold"),
+                           command=lambda: self.press(instance))
+        button.grid(row=0, column=1, rowspan=2, padx=(12, 0))
+        rates = tk.Frame(frame, bg=CARD)
+        rates.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        tk.Label(rates, text="Set polling:", bg=CARD, fg=DIM, font=("Segoe UI", 9)).pack(side="left")
+        for rate in ("125", "250", "500", "1000", "default"):
+            tk.Button(rates, text=rate, font=("Segoe UI", 9), width=7,
+                      command=lambda rate=rate: self.set_rate(instance, rate)).pack(side="left", padx=(6, 0))
+        frame.columnconfigure(0, weight=1)
+        frame.pack(fill="x", pady=4)
+        self.rows[instance] = (frame, name, info, button, rates)
+        return self.rows[instance]
+
+    def paint(self, instance, colour, text, button_text, enabled):
+        frame, name, info, button, rates = self.rows[instance]
+        for widget in (frame, name, info, rates, rates.winfo_children()[0]):
+            widget.configure(bg=colour)
+        info.configure(text=text)
+        button.configure(text=button_text, state="normal" if enabled else "disabled")
+
+    def tick(self):
+        self.read_child()
+        try:
+            present = dict(self.script.list_adapters())
+        except OSError:
+            present = {}
+        for instance in [i for i in self.rows if i not in present]:
+            self.rows.pop(instance)[0].destroy()
+        if present:
+            self.none.pack_forget()
+        else:
+            self.none.pack(anchor="w", pady=8)
+        for instance in sorted(present, key=lambda i: (i not in self.order, self.order.index(i) if i in self.order else i)):
+            if instance not in self.rows:
+                self.row(instance)
+            if instance == self.active:
+                said = self.status.get(instance) or "Starting..."
+                if instance in self.speed:
+                    said += NL + self.speed_text(instance, *self.speed[instance])
+                self.paint(instance, LIVE, said, "Stop", True)
+                continue
+            state, ports, held, speed = look_at(self.script, instance, present[instance])
+            if state == "busy":
+                self.paint(instance, CARD, "In use by another program.",
+                           "Use as Xbox controllers", False)
+            elif state == "problem":
+                self.paint(instance, CARD, ports, "Use as Xbox controllers", False)
+            else:
+                if not ports:
+                    text = "Free. No controllers plugged in."
+                else:
+                    text = "Free. Controllers in port" + ("s " if len(ports) > 1 else " ") + ", ".join(map(str, ports)) + "."
+                if speed:
+                    text += NL + self.speed_text(instance, *speed)
+                if held:
+                    text += "   <-- button held on port " + ", ".join(map(str, held))
+                self.paint(instance, "#5a4a16" if held else CARD, text, "Use as Xbox controllers",
+                           self.active is None)
+        self.root.after(LOOK_EVERY_MS, self.tick)
+
+    def speed_text(self, instance, polls, fresh=0):
+        """Polls a second, and the most new-data updates a second seen lately (only moving a
+        stick makes new data, so the best of the last ten seconds is what counts)."""
+        recent = self.fresh.setdefault(instance, [])
+        recent.append(fresh)
+        del recent[:-10]
+        best = max(recent)
+        text = f"Polling: {polls} a second.   New data: "
+        return text + (f"up to {best} a second" if best else "circle a stick to measure")
+
+    def set_rate(self, instance, rate):
+        if self.active is not None:
+            messagebox.showinfo("Polling rate", "Press Stop first: the adapter restarts when its speed changes.")
+            return
+        if not os.path.exists(os.path.join(os.environ.get("SystemRoot", "C:/Windows"), "System32", "drivers", "hidusbf.sys")):
+            messagebox.showinfo("Polling rate", "HIDUSBF isn't installed on this PC yet. Press the "
+                                '"Open HIDUSBF" button below, press Install Service in its window once, '
+                                "close it, then pick the rate again.")
+            return
+        result = ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", python_exe(), subprocess.list2cmdline([os.path.join(HERE, "set_polling.py"), instance, rate]),
+            HERE, 1)
+        self.say(f"Adapter {self.order.index(instance) + 1}: asked for {rate}. Watch its polling number."
+                 if result > 32 else "The polling rate was not changed (permission was not given).")
+
+    # ---- starting and stopping ------------------------------------------------------------
+    def press(self, instance):
+        if self.active == instance:
+            self.stop()
+        elif self.active is None:
+            self.start(instance)
+
+    def start(self, instance):
+        self.say(f"--- Adapter {self.order.index(instance) + 1} ---")
+        try:
+            self.child = subprocess.Popen(
+                [python_exe(), "-u", SCRIPT, "--report-speed", "--adapter", instance],
+                cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+        except OSError as error:
+            messagebox.showerror("Couldn't start", str(error))
+            return
+        self.active = instance
+        self.status[instance] = "Starting..."
+        threading.Thread(target=self.pump, args=(self.child,), daemon=True).start()
+        self.paint(instance, LIVE, "Starting...", "Stop", True)
+
+    def pump(self, child):
+        for line in child.stdout:
+            self.lines.put((child, line.rstrip()))
+        self.lines.put((child, None))
+
+    def read_child(self):
+        try:
+            while True:
+                child, line = self.lines.get_nowait()
+                if child is not self.child:
+                    continue
+                if line is None:
+                    code = child.wait()
+                    self.child, instance, self.active = None, self.active, None
+                    if code in (3, 4):
+                        self.say('The Xbox controller driver is not set up on this PC. Press '
+                                 '"Install Xbox controller driver" below first.')
+                    elif code:
+                        self.say("Stopped.")
+                    self.status.pop(instance, None)
+                    self.speed.pop(instance, None)
+                    continue
+                if not line.strip():
+                    continue
+                if line.startswith("[speed] "):
+                    try:
+                        self.speed[self.active] = tuple(int(n) for n in line[8:].split())[:2]
+                    except ValueError:
+                        pass
+                    continue
+                if "Keep this window open" not in line:
+                    self.say(line)
+                self.note(line)
+        except queue.Empty:
+            pass
+
+    def note(self, line):
+        """Keep a short summary for the adapter's card: which port is which Xbox controller."""
+        text = line.strip()
+        if text.startswith("port ") and "Xbox controller" in text:
+            self.status[self.active] = "Converting:  " + text
+        elif "controller plugged in" in text or "controller unplugged" in text:
+            if not self.status.get(self.active, "").startswith("Converting:"):
+                self.status[self.active] = "Converting. " + text.replace("[i] ", "")
+            else:
+                self.status[self.active] = "Converting. " + text.replace("[i] ", "")
+        elif text.startswith("[!]"):
+            self.status[self.active] = text[4:]
+        elif self.status.get(self.active) == "Starting..." and "Keep this window open" in text:
+            self.status[self.active] = "Converting. Waiting for a controller on this adapter..."
+
+    def stop(self):
+        child, self.child = self.child, None
+        instance, self.active = self.active, None
+        self.status.pop(instance, None)
+        self.speed.pop(instance, None)
+        if child is not None and child.poll() is None:
+            child.terminate()            # its Xbox controllers disappear with it
+            try:
+                child.wait(3)
+            except subprocess.TimeoutExpired:
+                pass
+        self.say("Stopped. The Xbox controllers are gone.")
+
+    def setup_driver(self):
+        """Opens a console that downloads the driver package and starts its installer."""
+        try:
+            subprocess.Popen(["cmd", "/c", python_exe(), SCRIPT, "--install-driver", "&", "pause"],
+                             cwd=HERE, creationflags=0x00000010)      # its own console window
+        except OSError as error:
+            messagebox.showerror("Couldn't start", str(error))
+
+    def thousand_hz(self):
+        steps = ("Stop converting here and close your game first. Then, in the HIDUSBF window:" + NL + NL +
+                 "1. Press Install Service (first time only)." + NL +
+                 "2. Switch the list at the top from Mice only to All." + NL +
+                 "3. For each adapter line (057E / 0337): click it, tick Filter On Device," + NL +
+                 "    pick 1000 under Selected Rate, press Restart." + NL + NL)
+        packed = os.path.join(HERE, "hidusbf.zip")
+        if not os.path.exists(packed):
+            if messagebox.askokcancel("1000 Hz polling", "HIDUSBF is a separate download from its author's page. "
+                                      "Download hidusbf.zip there, extract it, and run DRIVER" + chr(92) +
+                                      "Setup.exe as administrator." + NL + NL + steps + "Open the download page now?"):
+                webbrowser.open(HIDUSBF_PAGE)
+            return
+        if self.active is not None:
+            messagebox.showinfo("1000 Hz polling", "Press Stop first: the adapter restarts when its speed changes.")
+            return
+        if not messagebox.askokcancel("1000 Hz polling", steps + "HIDUSBF is by LordOfMice (SweetLow): github.com/LordOfMice/hidusbf" + NL + NL +
+                                      "Open HIDUSBF now? Windows will ask for permission."):
+            return
+        try:
+            folder = os.path.join(HERE, "hidusbf")
+            setup = os.path.join(folder, "DRIVER", "Setup.exe")
+            if not os.path.exists(setup):
+                with zipfile.ZipFile(packed) as archive:
+                    archive.extractall(folder)
+            result = ctypes.windll.shell32.ShellExecuteW(None, "runas", setup, None, os.path.dirname(setup), 1)
+            if result <= 32:
+                self.say("HIDUSBF was not opened (permission was not given).")
+        except (OSError, zipfile.BadZipFile) as error:
+            messagebox.showerror("1000 Hz polling", str(error))
+
+    def zadig(self):
+        tools = sorted(name for name in os.listdir(HERE) if name.lower().startswith("zadig") and name.lower().endswith(".exe"))
+        if not tools:
+            if messagebox.askokcancel("Zadig", "Zadig isn't in this folder. Open its download page?"):
+                webbrowser.open("https://zadig.akeo.ie/")
+            return
+        if self.active is not None:
+            messagebox.showinfo("Zadig", "Press Stop first.")
+            return
+        steps = ("Only needed when an adapter doesn't show up here, or shows 'No WinUSB driver'." + NL +
+                 "The adapter's switch must be on Wii U. In the Zadig window:" + NL + NL +
+                 "1. Options > List All Devices." + NL +
+                 "2. Pick WUP-028 in the list (USB ID 057E 0337). Pick nothing else." + NL +
+                 "3. Choose WinUSB on the right of the green arrow." + NL +
+                 "4. Press Replace Driver (or Install Driver) and wait for it to finish." + NL +
+                 "5. With two adapters, do it once for each." + NL + NL +
+                 "Open Zadig now? Windows will ask for permission.")
+        if messagebox.askokcancel("Zadig", steps):
+            if ctypes.windll.shell32.ShellExecuteW(None, "runas", os.path.join(HERE, tools[-1]), None, HERE, 1) <= 32:
+                self.say("Zadig was not opened (permission was not given).")
+
+    def say(self, line):
+        self.log.configure(state="normal")
+        self.log.insert("end", line + "\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def quit(self):
+        if self.child is not None:
+            self.stop()
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    try:
+        script = load_script()
+        if not script.HAVE_USB:
+            raise RuntimeError("This needs Windows.")
+        App(root, script)
+    except Exception as error:      # shown, because this program has no console window
+        root.withdraw()
+        messagebox.showerror("GameCube adapter as Xbox controllers", f"Couldn't start:\n{error}")
+        return 1
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

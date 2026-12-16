@@ -1,0 +1,78 @@
+# GameCube Adapter to Xbox
+
+Use two GameCube controller adapters on one Windows PC. One adapter goes to a program that reads
+GameCube adapters itself; every controller on the other becomes an Xbox (XInput) controller that any
+game can use.
+
+Works with WUP-028 adapters and compatible ones (such as Mayflash) in **Wii U mode**.
+
+## Use
+
+1. Open the app and press **Use as Xbox controllers** on the adapter you want. Hold A on a controller
+   to see which adapter it is plugged into.
+2. Start the game that uses the other adapter afterwards, so it can't take the one you picked.
+3. Press **Stop** or close the window to end; the Xbox controllers disappear.
+
+Windows allows four Xbox controllers at a time. Rumble is not passed on.
+
+| GameCube | Xbox |
+| --- | --- |
+| A, B, X, Y, Start, D-pad | the same |
+| Z | RB |
+| L, R | LT, RT (the click counts as fully pulled) |
+| Stick, C-stick | left stick, right stick |
+
+If a stick or trigger acts up, let go of everything, then hold X + Y + Start for 3 seconds.
+
+## What it needs
+
+The setup file can carry all of these; the window has a button for each driver.
+
+- **Python 3** (the app itself uses no extra packages)
+- **ViGEmBus**, the driver that creates the Xbox controllers
+- **WinUSB** on each adapter, installed once with Zadig
+- **HIDUSBF**, optional, for polling faster than the usual 125 times a second. The window shows each
+  adapter's polling rate and how many updates a second carry new data. The rate buttons have not been
+  tested with the driver installed yet; HIDUSBF's own window does the same job.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `app/gamecube_xbox.py` | Reads the adapter and feeds the Xbox controllers |
+| `app/xbox_gui.pyw` | The window |
+| `app/set_polling.py` | Sets one adapter's polling rate through HIDUSBF |
+| `app/xbox_launcher.cs` | Source of the small `.exe` that opens the window |
+| `setup/` | Builds the one-file setup |
+| `tests/test_xbox.py` | Checks that need no hardware: `py tests/test_xbox.py app/gamecube_xbox.py` |
+
+## Build the setup file
+
+Third-party files are not stored here. Put them in `app/`:
+
+- `ViGEmClient.dll` and `ViGEmBusSetup_x64.msi`, from the `vgamepad` package on PyPI
+- optional: `hidusbf.zip` from https://github.com/LordOfMice/hidusbf
+- optional: `zadig-2.9.exe` from https://zadig.akeo.ie
+- optional: the python.org Windows installer, in `app/offline/`
+
+Then, from this folder in a command prompt:
+
+```
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /r:System.Windows.Forms.dll "/out:app\GameCube Adapter as Xbox Controllers.exe" app\xbox_launcher.cs
+py setup\build.py
+```
+
+## Credits
+
+The setup file can carry these, all unmodified:
+
+- [HIDUSBF](https://github.com/LordOfMice/hidusbf) by LordOfMice (SweetLow). The author has put the
+  binaries in the public domain and allows bundling them unmodified
+  ([issue 407](https://github.com/LordOfMice/hidusbf/issues/407)).
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus) by Nefarius, with the client library as packaged in
+  [vgamepad](https://pypi.org/project/vgamepad/).
+- [Zadig](https://zadig.akeo.ie) by Akeo Consulting; source code at
+  [pbatard/libwdi](https://github.com/pbatard/libwdi).
+- [Python](https://www.python.org) by the Python Software Foundation.
+
+They belong to their authors and keep their own licenses.

@@ -1,0 +1,12 @@
+# Built or downloaded files: not kept in the repository
+*.exe
+*.msi
+*.dll
+*.zip
+*.whl
+*.iso
+GameCubeXboxSetup.bat
+offline/
+hidusbf/
+__pycache__/
+*.pyc
