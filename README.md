@@ -13,7 +13,8 @@ Works with WUP-028 adapters and compatible ones (such as Mayflash) in **Wii U mo
 1. Open the app and press **Use as Xbox controllers** on the adapter you want. Each
    adapter shows its four ports: green is plugged in, yellow is a button being held.
 2. Then start Melee Unlocked (or your game), so it takes the other adapter and not the one you picked.
-3. Press **Stop** or close the window to end; the Xbox controllers disappear.
+3. Press **Stop** or close the app to end; the Xbox controllers disappear. When you click the X, it asks
+   whether to close or to keep running in the tray.
 
 Windows allows four Xbox controllers at a time. Rumble is not passed on.
 
@@ -47,6 +48,8 @@ The setup file can carry all of these; the window has a button for each driver.
 | `app/gamecube_xbox.py` | Reads the adapter and feeds the Xbox controllers |
 | `app/xbox_gui.pyw` | The window |
 | `app/set_polling.py` | Sets one adapter's polling rate through HIDUSBF |
+| `app/tray.py` | The icon by the clock |
+| `app/icon.ico` | The app's icon, drawn by `setup/make_icon.ps1` |
 | `app/xbox_launcher.cs` | Source of the small `.exe` that opens the window |
 | `setup/` | Builds the one-file setup |
 | `tests/test_xbox.py` | Checks that need no hardware: `py tests/test_xbox.py app/gamecube_xbox.py` |
@@ -63,7 +66,7 @@ Third-party files are not stored here. Put them in `app/`:
 Then, from this folder in a command prompt:
 
 ```
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /r:System.Windows.Forms.dll "/out:app\GameCube Adapter as Xbox Controllers.exe" app\xbox_launcher.cs
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /r:System.Windows.Forms.dll /win32icon:app\icon.ico "/out:app\GameCube Adapter as Xbox Controllers.exe" app\xbox_launcher.cs
 py setup\build.py
 ```
 

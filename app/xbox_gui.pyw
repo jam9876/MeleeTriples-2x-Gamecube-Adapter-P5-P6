@@ -24,6 +24,8 @@ SCRIPT = os.path.join(HERE, "gamecube_xbox.py")
 NO_WINDOW = 0x08000000
 LOOK_EVERY_MS = 1000
 NL = chr(10)
+TITLE = "GameCube adapter as Xbox controllers"
+ICON = os.path.join(HERE, "icon.ico")
 POLLING_LOG = os.path.join(HERE, "polling.log")
 DEFAULTS = os.path.join(HERE, "polling_defaults.json")      # adapter ID -> the rate last set on it
 RATE_OF = {1: "1000", 2: "500", 4: "250", 8: "125"}         # milliseconds between polls -> rate
@@ -102,7 +104,11 @@ class App:
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
         import set_polling
+        import tray
         self.polling = set_polling
+        self.tray = tray.Tray(ICON, TITLE)
+        self.hidden = False     # minimized to the tray
+        self.asking = None      # the "close or minimize?" box while it's open
         self.rows = {}          # instance -> widgets
         self.order = []         # instances in the order they were first seen: Adapter 1, 2, ...
         self.child = None       # the converting program
@@ -118,7 +124,11 @@ class App:
         self.fresh = {}         # instance -> new-data updates a second, the last ten readings
         self.speed = {}         # instance -> measured updates a second while converting
 
-        root.title("GameCube adapter as Xbox controllers")
+        root.title(TITLE)
+        try:
+            root.iconbitmap(default=ICON)
+        except tk.TclError:
+            pass                # no icon file: the window works without it
         root.configure(bg=BG)
         root.minsize(560, 0)
         tk.Label(root, text="Pick the adapter whose controllers become Xbox controllers",
@@ -143,7 +153,8 @@ class App:
                   command=self.zadig).pack(side="left")
         tk.Button(extras, text="GitHub", font=("Segoe UI", 9),
                   command=lambda: webbrowser.open(PROJECT_PAGE)).pack(side="right", padx=(8, 0))
-        root.protocol("WM_DELETE_WINDOW", self.quit)
+        root.protocol("WM_DELETE_WINDOW", self.ask_close)
+        self.watch_tray()
         self.tick()
 
     # ---- the list of adapters ------------------------------------------------------------
@@ -201,6 +212,9 @@ class App:
         self.read_child()
         if self.quiet_until:
             self.polling_result()
+            self.root.after(LOOK_EVERY_MS, self.tick)
+            return
+        if self.hidden:         # nobody is looking: leave the adapters alone
             self.root.after(LOOK_EVERY_MS, self.tick)
             return
         try:
@@ -381,6 +395,8 @@ class App:
                 if line is None:
                     code = child.wait()
                     self.child, instance, self.active = None, self.active, None
+                    if self.hidden:
+                        self.show()      # it stopped by itself: don't hide that in the tray
                     if code in (3, 4):
                         self.say('The Xbox controller driver is not set up on this PC. Press '
                                  '"Install Xbox controller driver" below first.')
@@ -498,13 +514,92 @@ class App:
         self.log.see("end")
         self.log.configure(state="disabled")
 
+    # ---- closing, and the tray ------------------------------------------------------------
+    def ask_close(self):
+        """The X was clicked: close, or keep running by the clock?"""
+        if self.asking is not None:
+            self.asking.lift()
+            self.asking.focus_force()
+            return
+        box = self.asking = tk.Toplevel(self.root, bg=BG)
+        box.title(TITLE)
+        box.resizable(False, False)
+        box.transient(self.root)
+        tk.Label(box, text="Close the app, or minimize it to the tray?", bg=BG, fg=TEXT,
+                 font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        text = ("Your Xbox controllers keep working while it's in the tray." + NL + "Closing disconnects them."
+                if self.active is not None else "In the tray, it waits by the clock until you click its icon.")
+        tk.Label(box, text=text, bg=BG, fg=DIM, font=("Segoe UI", 10), justify="left").pack(anchor="w", padx=18)
+        row = tk.Frame(box, bg=BG)
+        row.pack(anchor="e", padx=18, pady=16)
+        first = None
+        for label, action in (("Minimize to tray", self.hide), ("Close", self.quit), ("Cancel", None)):
+            button = tk.Button(row, text=label, font=("Segoe UI", 10), padx=10,
+                               command=lambda action=action: self.answer_close(action))
+            button.pack(side="left", padx=(8, 0))
+            first = first or button
+        box.bind("<Escape>", lambda event: self.answer_close(None))
+        box.bind("<Return>", lambda event: event.widget.invoke() if isinstance(event.widget, tk.Button) else None)
+        box.protocol("WM_DELETE_WINDOW", lambda: self.answer_close(None))
+        box.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - box.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - box.winfo_reqheight()) // 3
+        box.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        box.grab_set()
+        first.focus_force()
+
+    def answer_close(self, action):
+        box, self.asking = self.asking, None
+        if box is not None:
+            box.destroy()
+        if action is not None:
+            action()
+
+    def hide(self):
+        tip = TITLE
+        if self.active is not None:
+            tip = f"Adapter {self.order.index(self.active) + 1} is working as Xbox controllers"
+        if self.tray.show(tip):
+            self.hidden = True
+            self.root.withdraw()
+        else:
+            self.root.iconify()      # no tray to go to: the taskbar will do
+
+    def show(self):
+        if self.hidden:
+            self.hidden = False
+            self.tray.hide()
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def watch_tray(self):
+        try:
+            while True:
+                if self.tray.events.get_nowait() == "close":
+                    self.quit()
+                    return
+                self.show()
+        except queue.Empty:
+            pass
+        self.root.after(150, self.watch_tray)
+
     def quit(self):
         if self.child is not None:
             self.stop()
+        self.tray.close()
         self.root.destroy()
 
 
 def main():
+    try:
+        import tray
+        if tray.open_running_copy():
+            return 0
+        # its own taskbar button and icon, instead of Python's
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GameCubeAdapterToXbox")
+    except (ImportError, OSError, AttributeError):
+        pass
     root = tk.Tk()
     try:
         script = load_script()
@@ -513,7 +608,7 @@ def main():
         App(root, script)
     except Exception as error:      # shown, because this program has no console window
         root.withdraw()
-        messagebox.showerror("GameCube adapter as Xbox controllers", f"Couldn't start:\n{error}")
+        messagebox.showerror("GameCube adapter as Xbox controllers", f"Couldn't start:{NL}{error}")
         return 1
     root.mainloop()
     return 0

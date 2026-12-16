@@ -12,7 +12,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app")
 OUT = os.path.join(ROOT, "GameCubeXboxSetup.bat")
-NEEDED = ["gamecube_xbox.py", "xbox_gui.pyw", "set_polling.py", "GameCube Adapter as Xbox Controllers.exe",
+NEEDED = ["gamecube_xbox.py", "xbox_gui.pyw", "set_polling.py", "tray.py", "icon.ico", "GameCube Adapter as Xbox Controllers.exe",
           "ViGEmClient.dll", "ViGEmBusSetup_x64.msi"]
 # Without these the matching button opens a download page, and setup asks for Python if it's missing.
 OPTIONAL = ["hidusbf.zip", "zadig-*.exe", "offline/python-*-amd64.exe"]
