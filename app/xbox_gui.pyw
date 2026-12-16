@@ -23,6 +23,7 @@ SCRIPT = os.path.join(HERE, "gamecube_xbox.py")
 NO_WINDOW = 0x08000000
 LOOK_EVERY_MS = 1000
 NL = chr(10)
+POLLING_LOG = os.path.join(HERE, "polling.log")
 EMPTY = "#3a3d47"
 HIDUSBF_PAGE = "https://github.com/LordOfMice/hidusbf"
 BG, CARD, LIVE, TEXT, DIM = "#1e1f24", "#2b2d35", "#1f4d2e", "#f2f2f2", "#a8abb5"
@@ -92,6 +93,8 @@ class App:
         self.active = None      # instance being converted
         self.lines = queue.Queue()
         self.status = {}        # instance -> last lines the converting program said
+        self.quiet_until = 0    # while a polling rate is being set
+        self.log_at = 0         # where its part of polling.log starts
         self.fresh = {}         # instance -> new-data updates a second, the last ten readings
         self.speed = {}         # instance -> measured updates a second while converting
 
@@ -171,6 +174,10 @@ class App:
 
     def tick(self):
         self.read_child()
+        if self.quiet_until:
+            self.polling_result()
+            self.root.after(LOOK_EVERY_MS, self.tick)
+            return
         try:
             present = dict(self.script.list_adapters())
         except OSError:
@@ -219,6 +226,8 @@ class App:
         return text + (f"up to {best} a second" if best else "circle a stick to measure")
 
     def set_rate(self, instance, rate):
+        if self.quiet_until:
+            return
         if self.active is not None:
             messagebox.showinfo("Polling rate", "Press Stop first: the adapter restarts when its speed changes.")
             return
@@ -227,14 +236,38 @@ class App:
                                 '"Open HIDUSBF" button below, press Install Service in its window once, '
                                 "close it, then pick the rate again.")
             return
+        try:
+            self.log_at = os.path.getsize(POLLING_LOG)
+        except OSError:
+            self.log_at = 0
         result = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", python_exe(), subprocess.list2cmdline([os.path.join(HERE, "set_polling.py"), instance, rate]),
-            HERE, 1)
-        self.say(f"Adapter {self.order.index(instance) + 1}: asked for {rate}. If its polling number doesn't follow, unplug the adapter and plug it back in."
-                 if result > 32 else "The polling rate was not changed (permission was not given).")
+            HERE, 0)
+        if result <= 32:
+            self.say("The polling rate was not changed (permission was not given).")
+            return
+        self.say(f"Adapter {self.order.index(instance) + 1}: setting {rate}. This takes up to 20 seconds...")
+        self.quiet_until = time.time() + 30       # hands off the adapters until it has measured the result
+
+    def polling_result(self):
+        """Show what set_polling.py found, once it's done."""
+        try:
+            with open(POLLING_LOG, encoding="utf-8") as f:
+                f.seek(self.log_at)
+                done = [line for line in f if " RESULT " in line]
+        except OSError:
+            done = []
+        if done:
+            self.say(done[-1].split(" RESULT ", 1)[1].strip())
+            self.quiet_until = 0
+        elif time.time() >= self.quiet_until:
+            self.say("No answer from the polling tool. Try the rate again.")
+            self.quiet_until = 0
 
     # ---- starting and stopping ------------------------------------------------------------
     def press(self, instance):
+        if self.quiet_until:
+            return
         if self.active == instance:
             self.stop()
         elif self.active is None:

@@ -10,3 +10,4 @@ offline/
 hidusbf/
 __pycache__/
 *.pyc
+polling.log

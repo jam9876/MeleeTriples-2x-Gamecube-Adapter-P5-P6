@@ -33,9 +33,11 @@ The setup file can carry all of these; the window has a button for each driver.
 - **Python 3** (the app itself uses no extra packages)
 - **ViGEmBus**, the driver that creates the Xbox controllers
 - **WinUSB** on each adapter, installed once with Zadig
-- **HIDUSBF**, optional, for polling faster than the usual 125 times a second. The window shows each
-  adapter's polling rate and how many updates a second carry new data. A new rate
-  doesn't always take effect: if the number doesn't follow, unplug the adapter and plug it back in.
+- **HIDUSBF**, optional, for polling faster than the usual 125 times a second. The window shows how
+  many times a second each adapter answers and how many of those answers carry new data. Set both
+  adapters to 1000: some answer less often than they are asked (one tested adapter manages 500,
+  another about 720), and asking more often still gets each update sooner. Two adapters with the same
+  serial number can swap saved rates when replugged, so use the same rate on both.
 
 ## Files
 
