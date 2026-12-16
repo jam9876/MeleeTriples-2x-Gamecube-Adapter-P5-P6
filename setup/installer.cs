@@ -1,6 +1,6 @@
 // The installer window. setup\build.py compiles this with payload.zip (the app folder) inside.
-// It names every program it brings, what each is for, and the folder the app goes into: one next to
-// this setup file unless another is picked. Saved polling rates are kept.
+// It names every program it brings, what each is for, and the folder the app goes into:
+// %LOCALAPPDATA%\Programs unless another is picked, or where the app already is. Saved polling rates are kept.
 //   GameCubeXboxSetup.exe /quiet [/desktop] [/dir FOLDER]     installs without a window (not ViGEmBus, which asks)
 //   GameCubeXboxSetup.exe /extract FOLDER                     only unpacks
 using System;
@@ -150,12 +150,23 @@ class Installer : Form
 
     static string DefaultFolder()
     {
-        string here = Path.GetDirectoryName(Application.ExecutablePath);
-        string temp = Path.GetTempPath().TrimEnd('\\');
-        // Opened from inside a zip, "here" is a temporary folder that Windows empties.
-        if ((here + "\\").StartsWith(temp + "\\", StringComparison.OrdinalIgnoreCase))
-            here = LocalFolder();
-        return AppFolder(here);
+        return InstalledFolder() ?? NewFolder();
+    }
+
+    // Where the app is now, so that an update goes to the same place.
+    static string InstalledFolder()
+    {
+        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + Id))
+        {
+            string place = key == null ? null : key.GetValue("InstallLocation") as string;
+            return !string.IsNullOrEmpty(place) && File.Exists(Path.Combine(place, "xbox_gui.pyw")) ? place : null;
+        }
+    }
+
+    // Windows' usual place for one user's programs: no administrator needed, and the app can write its logs there.
+    static string NewFolder()
+    {
+        return Path.Combine(LocalFolder(), "Programs", AppName);
     }
 
     // A folder of its own, so the app's files don't get mixed up with what's already there.

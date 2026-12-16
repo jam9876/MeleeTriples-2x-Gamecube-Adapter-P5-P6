@@ -31,7 +31,7 @@ If a stick or trigger acts up, let go of everything, then hold X + Y + Start for
 
 Run `GameCubeXboxSetup.exe`. It installs the app, a Start menu entry (and a Desktop shortcut if you want one), and Python and the Xbox controller
 driver if they're missing. It lists each program first. The app goes
-into a folder next to the setup file, unless you pick another. To remove it, use Windows Settings > Apps;
+into `%LOCALAPPDATA%\Programs`, unless you pick another place. An update goes where the app already is. To remove it, use Windows Settings > Apps;
 it asks which of the other programs and drivers to remove too.
 For a silent install: `GameCubeXboxSetup.exe /quiet [/desktop] [/dir FOLDER]`. If anything still has to be set up, the app shows the next step with a button for it.
 
