@@ -37,8 +37,8 @@ For a silent install: `GameCubeXboxSetup.exe /quiet [/desktop] [/dir FOLDER]`. I
 
 ## Problems
 
-**Report a problem** in the app makes a text file on the Desktop, without the user's name, to read through and
-send. The app never sends anything by itself.
+**Report a problem** in the app makes a text file in the app's folder (or on the Desktop, if you tick that), without
+the user's name, to read through and send. The app never sends anything by itself.
 
 ## What it needs
 

@@ -189,6 +189,8 @@ static class Uninstaller
         }
         // made by the app while it ran
         foreach (string name in new[] { "polling.log", "polling_defaults.json" }) left += Delete(Path.Combine(home, name));
+        if (Directory.Exists(home))
+            foreach (string path in Directory.GetFiles(home, "GameCube adapter report *.txt")) left += Delete(path);
         foreach (string name in new[] { "__pycache__", "hidusbf" })
             if (Directory.Exists(Path.Combine(home, name)))
                 try { Directory.Delete(Path.Combine(home, name), true); } catch (Exception) { left++; }

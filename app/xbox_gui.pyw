@@ -74,8 +74,8 @@ def log_error():
         pass
 
 
-def make_report(window_log="", adapters=()):
-    """Writes the report to the Desktop and opens it. Returns its path."""
+def make_report(window_log="", adapters=(), on_desktop=False):
+    """Writes the report, shows it in its folder and opens it. Returns its path."""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
     import report
@@ -85,7 +85,8 @@ def make_report(window_log="", adapters=()):
     facts += [("Adapter", line) for line in adapters] or [("Adapter", "none seen")]
     path = report.save(report.build(VERSION, facts, window_log, [
         ("Errors", ERROR_LOG), ("Crashes", CRASH_LOG), ("Polling rate changes", POLLING_LOG),
-        ("Setup", os.path.join(DATA, "setup.log"))]))
+        ("Setup", os.path.join(DATA, "setup.log"))]), on_desktop)
+    subprocess.Popen(f'explorer /select,"{path}"')
     os.startfile(path)
     return path
 
@@ -157,6 +158,7 @@ class App:
         self.tray = tray.Tray(ICON, TITLE)
         self.hidden = False     # minimized to the tray
         self.closing = False
+        self.reporting = None   # the "make a report?" box while it's open
         self.last_error = None
         root.report_callback_exception = lambda *error: self.unexpected()
         self.asking = None      # the "close or minimize?" box while it's open
@@ -635,10 +637,45 @@ class App:
                 self.say("Zadig was not opened (permission was not given).")
 
     def report(self):
-        if not messagebox.askokcancel("Report a problem", "This makes a text file on your Desktop and opens it. It lists your "
-                                      "Windows version, your adapters and what this app did lately. Your name is left out." + NL + NL +
-                                      "Nothing is sent by itself. Write what happened at the top, save it, then send the file "
-                                      "to the person who gave you this app."):
+        if self.reporting is not None:
+            self.reporting.lift()
+            self.reporting.focus_force()
+            return
+        box = self.reporting = tk.Toplevel(self.root, bg=BG)
+        box.title("Report a problem")
+        box.resizable(False, False)
+        box.transient(self.root)
+        tk.Label(box, text="Make a report file?", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        tk.Label(box, text="It lists your Windows version, your adapters and what this app did lately. Your name is left out."
+                           + NL + NL + "Nothing is sent by itself. Write what happened at the top, save it, then send the file "
+                           "to the person who gave you this app.",
+                 bg=BG, fg=DIM, font=("Segoe UI", 10), justify="left", wraplength=400).pack(anchor="w", padx=18)
+        on_desktop = tk.BooleanVar(box, False)
+        tk.Label(box, text="It goes into the app's folder, which opens for you.", bg=BG, fg=DIM,
+                 font=("Segoe UI", 10)).pack(anchor="w", padx=18, pady=(10, 0))
+        tk.Checkbutton(box, text="Put it on my Desktop instead", variable=on_desktop, bg=BG, fg=TEXT, activebackground=BG,
+                       activeforeground=TEXT, selectcolor=EMPTY, font=("Segoe UI", 10)).pack(anchor="w", padx=14)
+        row = tk.Frame(box, bg=BG)
+        row.pack(anchor="e", padx=18, pady=16)
+        make = tk.Button(row, text="Make the report", font=("Segoe UI", 10), padx=10,
+                         command=lambda: self.answer_report(True, on_desktop.get()))
+        make.pack(side="left")
+        tk.Button(row, text="Cancel", font=("Segoe UI", 10), padx=10,
+                  command=lambda: self.answer_report(False)).pack(side="left", padx=(8, 0))
+        box.bind("<Escape>", lambda event: self.answer_report(False))
+        box.protocol("WM_DELETE_WINDOW", lambda: self.answer_report(False))
+        box.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - box.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - box.winfo_reqheight()) // 3
+        box.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        box.grab_set()
+        make.focus_force()
+
+    def answer_report(self, make, on_desktop=False):
+        box, self.reporting = self.reporting, None
+        if box is not None:
+            box.destroy()
+        if not make:
             return
         adapters = []
         for instance in self.order:
@@ -646,7 +683,7 @@ class App:
                 said = self.rows[instance][2]["text"].replace(NL, " ")
                 adapters.append(f"{instance} | set to {self.live.get(instance) or 'unknown'} | {said}")
         try:
-            self.say("The report is on your Desktop: " + os.path.basename(make_report(self.log.get("1.0", "end"), adapters)))
+            self.say("The report is here: " + make_report(self.log.get("1.0", "end"), adapters, on_desktop))
         except OSError as error:
             messagebox.showerror("Report a problem", f"The report couldn't be made: {error}")
 

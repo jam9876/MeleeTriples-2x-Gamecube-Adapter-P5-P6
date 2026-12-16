@@ -50,8 +50,16 @@ def desktop():
     return os.path.expanduser("~")
 
 
-def save(text, folder=None):
-    path = os.path.join(folder or desktop(), time.strftime("GameCube adapter report %Y-%m-%d %H%M%S.txt"))
-    with open(path, "w", encoding="utf-8-sig") as f:
-        f.write(text)
-    return path
+def save(text, on_desktop=False):
+    """Into the program's own folder, or onto the Desktop if asked (or if that folder can't be written to)."""
+    name = time.strftime("GameCube adapter report %Y-%m-%d %H%M%S.txt")
+    folders = [desktop()] if on_desktop else [os.path.dirname(os.path.abspath(__file__)), desktop()]
+    for folder in folders:
+        path = os.path.join(folder, name)
+        try:
+            with open(path, "w", encoding="utf-8-sig") as f:
+                f.write(text)
+            return path
+        except OSError:
+            if folder == folders[-1]:
+                raise
