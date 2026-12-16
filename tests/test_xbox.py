@@ -310,6 +310,37 @@ for free, busy, words in ((1, 1, "the other become Xbox"), (0, 2, "using them"),
 picker.open = {}
 print("adapter choice: ok")
 
+# ---------------------------------------------------------------- a virtual controller that isn't ready at once
+class SlowLib:
+    def __init__(self, *answers):
+        self.answers, self.freed, self.made = list(answers), 0, 0
+
+    def vigem_target_x360_alloc(self):
+        self.made += 1
+        return self.made
+
+    def vigem_target_add(self, bus, pad):
+        return self.answers.pop(0)
+
+    def vigem_target_free(self, pad):
+        self.freed += 1
+
+
+def plug(*answers):
+    bus = t.XboxBus.__new__(t.XboxBus)
+    bus._bus, bus._lib = 1, SlowLib(*answers)
+    try:
+        return bus.plug_in(), bus._lib.freed
+    except RuntimeError as error:
+        return str(error), bus._lib.freed
+
+
+assert plug(0x20000000) == (1, 0)
+assert plug(0xE0000007, 0xE0000007, 0x20000000) == (3, 2), "tries again when Windows isn't ready"
+assert "in time" in plug(*[0xE0000007] * 4)[0]
+assert plug(0xE0000002) == ("Windows already has four Xbox controllers, which is its limit", 1), "no retry at the limit"
+print("slow plug-in: ok")
+
 # ---------------------------------------------------------------- driver missing, and the command line
 def exit_code(call):
     with contextlib.redirect_stdout(io.StringIO()) as out:

@@ -23,6 +23,7 @@ SCRIPT = os.path.join(HERE, "gamecube_xbox.py")
 NO_WINDOW = 0x08000000
 LOOK_EVERY_MS = 1000
 NL = chr(10)
+EMPTY = "#3a3d47"
 HIDUSBF_PAGE = "https://github.com/LordOfMice/hidusbf"
 BG, CARD, LIVE, TEXT, DIM = "#1e1f24", "#2b2d35", "#1f4d2e", "#f2f2f2", "#a8abb5"
 
@@ -133,23 +134,40 @@ class App:
         button = tk.Button(frame, text="Use as Xbox controllers", width=22, font=("Segoe UI", 10, "bold"),
                            command=lambda: self.press(instance))
         button.grid(row=0, column=1, rowspan=2, padx=(12, 0))
+        ports = tk.Frame(frame, bg=CARD)
+        ports.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        for port in range(1, 5):
+            tk.Label(ports, text=f"Port {port}", width=13, height=2, bg=EMPTY, fg=DIM,
+                     font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 6))
         rates = tk.Frame(frame, bg=CARD)
-        rates.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        rates.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         tk.Label(rates, text="Set polling:", bg=CARD, fg=DIM, font=("Segoe UI", 9)).pack(side="left")
         for rate in ("125", "250", "500", "1000", "default"):
             tk.Button(rates, text=rate, font=("Segoe UI", 9), width=7,
                       command=lambda rate=rate: self.set_rate(instance, rate)).pack(side="left", padx=(6, 0))
         frame.columnconfigure(0, weight=1)
         frame.pack(fill="x", pady=4)
-        self.rows[instance] = (frame, name, info, button, rates)
+        self.rows[instance] = (frame, name, info, button, rates, ports)
         return self.rows[instance]
 
     def paint(self, instance, colour, text, button_text, enabled):
-        frame, name, info, button, rates = self.rows[instance]
-        for widget in (frame, name, info, rates, rates.winfo_children()[0]):
+        frame, name, info, button, rates, ports = self.rows[instance]
+        for widget in (frame, name, info, ports, rates, rates.winfo_children()[0]):
             widget.configure(bg=colour)
         info.configure(text=text)
         button.configure(text=button_text, state="normal" if enabled else "disabled")
+
+    def show_ports(self, instance, plugged, held):
+        """Light up the ports that have a controller; plugged is None when we can't tell."""
+        for port, box in enumerate(self.rows[instance][5].winfo_children(), 1):
+            if plugged is None:
+                box.configure(text=f"Port {port}" + NL + "?", bg=EMPTY, fg=DIM)
+            elif port not in plugged:
+                box.configure(text=f"Port {port}" + NL + "empty", bg=EMPTY, fg=DIM)
+            elif port in (held or ()):
+                box.configure(text=f"Port {port}" + NL + "pressed", bg="#d9a520", fg="#15161a")
+            else:
+                box.configure(text=f"Port {port}" + NL + "plugged in", bg="#2f9e55", fg=TEXT)
 
     def tick(self):
         self.read_child()
@@ -169,24 +187,23 @@ class App:
             if instance == self.active:
                 said = self.status.get(instance) or "Starting..."
                 if instance in self.speed:
-                    said += NL + self.speed_text(instance, *self.speed[instance])
+                    polls, fresh, plugged, held = self.speed[instance]
+                    said += NL + self.speed_text(instance, polls, fresh)
+                    self.show_ports(instance, *([p for p in range(1, 5) if bits >> (p - 1) & 1] for bits in (plugged, held)))
                 self.paint(instance, LIVE, said, "Stop", True)
                 continue
             state, ports, held, speed = look_at(self.script, instance, present[instance])
+            self.show_ports(instance, ports if state == "free" else None, held)
             if state == "busy":
                 self.paint(instance, CARD, "In use by another program.",
                            "Use as Xbox controllers", False)
             elif state == "problem":
                 self.paint(instance, CARD, ports, "Use as Xbox controllers", False)
             else:
-                if not ports:
-                    text = "Free. No controllers plugged in."
-                else:
-                    text = "Free. Controllers in port" + ("s " if len(ports) > 1 else " ") + ", ".join(map(str, ports)) + "."
+                count = len(ports)
+                text = "Free. " + (f"{count} controller" + ("s" if count != 1 else "") if count else "No controllers") + " plugged in."
                 if speed:
                     text += NL + self.speed_text(instance, *speed)
-                if held:
-                    text += "   <-- button held on port " + ", ".join(map(str, held))
                 self.paint(instance, "#5a4a16" if held else CARD, text, "Use as Xbox controllers",
                            self.active is None)
         self.root.after(LOOK_EVERY_MS, self.tick)
@@ -213,7 +230,7 @@ class App:
         result = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", python_exe(), subprocess.list2cmdline([os.path.join(HERE, "set_polling.py"), instance, rate]),
             HERE, 1)
-        self.say(f"Adapter {self.order.index(instance) + 1}: asked for {rate}. Watch its polling number."
+        self.say(f"Adapter {self.order.index(instance) + 1}: asked for {rate}. If its polling number doesn't follow, unplug the adapter and plug it back in."
                  if result > 32 else "The polling rate was not changed (permission was not given).")
 
     # ---- starting and stopping ------------------------------------------------------------
@@ -264,7 +281,8 @@ class App:
                     continue
                 if line.startswith("[speed] "):
                     try:
-                        self.speed[self.active] = tuple(int(n) for n in line[8:].split())[:2]
+                        polls, fresh, plugged, held = (int(n) for n in line[8:].split())
+                        self.speed[self.active] = polls, fresh, plugged, held
                     except ValueError:
                         pass
                     continue

@@ -436,8 +436,10 @@ def show_adapters():
 
 VIGEM_OK = 0x20000000
 VIGEM_NO_DRIVER = 0xE0000001
+VIGEM_NOT_READY = 0xE0000007
 VIGEM_PROBLEMS = {
     0xE0000002: "Windows already has four Xbox controllers, which is its limit",
+    0xE0000007: "Windows didn't get a virtual Xbox controller ready in time; press the button again",
     0xE0000008: "the installed ViGEmBus driver is a version this can't talk to",
     0xE0000009: "the ViGEmBus driver refused the connection",
 }
@@ -522,13 +524,17 @@ class XboxBus:
             raise XboxUnavailable("other", VIGEM_PROBLEMS.get(error, f"ViGEmBus error {error:#x}"))
 
     def plug_in(self):
-        """Plugs in a new virtual Xbox 360 controller. Windows takes a moment to set one up."""
-        pad = self._lib.vigem_target_x360_alloc()
-        error = self._lib.vigem_target_add(self._bus, pad)
-        if error != VIGEM_OK:
+        """Plugs in a new virtual Xbox 360 controller. Windows takes a moment to set one up, and now
+        and then reports it as not ready; a fresh try then works."""
+        for attempt in (1, 2, 3, 4):
+            pad = self._lib.vigem_target_x360_alloc()
+            error = self._lib.vigem_target_add(self._bus, pad)
+            if error == VIGEM_OK:
+                return pad
             self._lib.vigem_target_free(pad)
-            raise RuntimeError(VIGEM_PROBLEMS.get(error, f"ViGEmBus error {error:#x}"))
-        return pad
+            if error != VIGEM_NOT_READY or attempt == 4:
+                raise RuntimeError(VIGEM_PROBLEMS.get(error, f"ViGEmBus error {error:#x}"))
+            time.sleep(0.25)
 
     def send(self, pad, report):
         """report: 12 bytes, the Xbox controller's whole state."""
@@ -844,7 +850,10 @@ def run_xbox(adapter, bus, debug=False, stick_full=STICK_FULL, trigger_full=TRIG
                 if sent:
                     fresh += 1               # updates that carried something new
                 if started - beat_at >= 1.0:
-                    print(f"[speed] {beats / (started - beat_at):.0f} {fresh / (started - beat_at):.0f}", flush=True)
+                    ports = [p for p in range(4) if buf[1 + 9 * p] & 0x30]
+                    print(f"[speed] {beats / (started - beat_at):.0f} {fresh / (started - beat_at):.0f} "
+                          f"{sum(1 << p for p in ports)} "
+                          f"{sum(1 << p for p in ports if buf[2 + 9 * p] or buf[3 + 9 * p] & 0x0F)}", flush=True)
                     beats, fresh, beat_at = 0, 0, started
             finished = now()
             if feed.changed:                     # plugging in a virtual controller is slow: don't time it

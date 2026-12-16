@@ -10,8 +10,8 @@ Works with WUP-028 adapters and compatible ones (such as Mayflash) in **Wii U mo
 
 ## Use
 
-1. Open the app and press **Use as Xbox controllers** on the adapter you want. Hold A on a controller
-   to see which adapter it is plugged into.
+1. Open the app and press **Use as Xbox controllers** on the adapter you want. Each
+   adapter shows its four ports: green is plugged in, yellow is a button being held.
 2. Then start Melee Unlocked (or your game), so it takes the other adapter and not the one you picked.
 3. Press **Stop** or close the window to end; the Xbox controllers disappear.
 
@@ -34,8 +34,8 @@ The setup file can carry all of these; the window has a button for each driver.
 - **ViGEmBus**, the driver that creates the Xbox controllers
 - **WinUSB** on each adapter, installed once with Zadig
 - **HIDUSBF**, optional, for polling faster than the usual 125 times a second. The window shows each
-  adapter's polling rate and how many updates a second carry new data. The rate buttons have not been
-  tested with the driver installed yet; HIDUSBF's own window does the same job.
+  adapter's polling rate and how many updates a second carry new data. A new rate
+  doesn't always take effect: if the number doesn't follow, unplug the adapter and plug it back in.
 
 ## Files
 
