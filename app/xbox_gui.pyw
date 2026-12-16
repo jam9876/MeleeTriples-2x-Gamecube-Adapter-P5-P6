@@ -16,6 +16,7 @@ import threading
 import time
 import zipfile
 import webbrowser
+import winreg
 import tkinter as tk
 from tkinter import messagebox
 
@@ -24,6 +25,7 @@ SCRIPT = os.path.join(HERE, "gamecube_xbox.py")
 NO_WINDOW = 0x08000000
 LOOK_EVERY_MS = 1000
 NL = chr(10)
+GUIDE = "#2b4a7a"
 TITLE = "GameCube adapter as Xbox controllers"
 ICON = os.path.join(HERE, "icon.ico")
 POLLING_LOG = os.path.join(HERE, "polling.log")
@@ -48,6 +50,14 @@ def load_defaults():
             return {str(k): str(v) for k, v in json.load(f).items() if str(v) in RATE_OF.values()}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+def xbox_driver_installed():
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SYSTEM/CurrentControlSet/Services/ViGEmBus".replace("/", chr(92))))
+        return True
+    except OSError:
+        return False
 
 
 def python_exe():
@@ -136,16 +146,24 @@ class App:
         tk.Label(root, text="Not sure which is which? Hold A on a controller: its adapter lights up below.\n"
                             "The other adapter stays free for another program.",
                  bg=BG, fg=DIM, font=("Segoe UI", 9), justify="left").pack(anchor="w", padx=16)
+        # First-time setup: the one thing to do next, with the button that does it. Hidden once all is set.
+        self.step = None
+        self.installing = False
+        self.guide = tk.Frame(root, bg=GUIDE, padx=14, pady=10)
+        self.guide_text = tk.Label(self.guide, bg=GUIDE, fg=TEXT, font=("Segoe UI", 10), justify="left", wraplength=370)
+        self.guide_text.pack(side="left")
+        self.guide_button = tk.Button(self.guide, font=("Segoe UI", 10, "bold"), padx=10)
         self.box = tk.Frame(root, bg=BG)
         self.box.pack(fill="x", padx=16, pady=10)
-        self.none = tk.Label(self.box, text="No GameCube adapter in Wii U mode is plugged in.",
-                             bg=BG, fg=DIM, font=("Segoe UI", 10))
+        self.none = tk.Label(self.box, text="Plug in your GameCube adapter and set its switch to Wii U." + NL +
+                                                 "It shows up here by itself.",
+                             bg=BG, fg=DIM, font=("Segoe UI", 10), justify="left")
         self.log = tk.Text(root, height=7, bg="#15161a", fg=DIM, font=("Consolas", 9), relief="flat",
                            state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, padx=16, pady=(0, 8))
         extras = tk.Frame(root, bg=BG)
         extras.pack(fill="x", padx=16, pady=(0, 14))
-        tk.Button(extras, text="Install Xbox controller driver (ViGEmBus)", font=("Segoe UI", 9),
+        tk.Button(extras, text="Install Xbox controller driver", font=("Segoe UI", 9),
                   command=self.setup_driver).pack(side="left")
         tk.Button(extras, text="Open HIDUSBF...", font=("Segoe UI", 9),
                   command=self.thousand_hz).pack(side="left", padx=8)
@@ -221,6 +239,7 @@ class App:
             present = dict(self.script.list_adapters())
         except OSError:
             present = {}
+        self.show_step(present)
         for instance in [i for i in self.rows if i not in present]:
             self.rows.pop(instance)[0].destroy()
         if present:
@@ -266,6 +285,31 @@ class App:
         best = max(recent)
         text = f"Polling: {polls} a second.   New data: "
         return text + (f"up to {best} a second" if best else "circle a stick to measure")
+
+    def show_step(self, present):
+        """What still has to be set up on this PC, if anything: one step at a time."""
+        driver = xbox_driver_installed()
+        if driver and self.installing:
+            self.installing = False
+            self.say("The Xbox controller driver is installed.")
+        if not driver:
+            step = ("First-time setup: install the Xbox controller driver. You only do this once on each PC.",
+                    "Install", self.setup_driver)
+        elif None in present.values():
+            step = ("First-time setup: Windows needs a USB driver for your adapter. You only do this once for each adapter.",
+                    "Set up", self.zadig)
+        else:
+            step = None
+        if step == self.step:
+            return
+        self.step = step
+        if step is None:
+            self.guide.pack_forget()
+            return
+        self.guide_text.configure(text=step[0])
+        self.guide_button.configure(text=step[1], command=step[2])
+        self.guide_button.pack(side="right", padx=(12, 0))
+        self.guide.pack(fill="x", padx=16, pady=(10, 0), before=self.box)
 
     def show_rate(self, instance):
         """Checkmark the rate this adapter runs at."""
@@ -319,9 +363,14 @@ class App:
             messagebox.showinfo("Polling rate", "Press Stop first: the adapter restarts when its speed changes.")
             return
         if not os.path.exists(os.path.join(os.environ.get("SystemRoot", "C:/Windows"), "System32", "drivers", "hidusbf.sys")):
-            messagebox.showinfo("Polling rate", "HIDUSBF isn't installed on this PC yet. Press the "
-                                '"Open HIDUSBF" button below, press Install Service in its window once, '
-                                "close it, then pick the rate again.")
+            if not os.path.exists(os.path.join(HERE, "hidusbf.zip")):
+                self.thousand_hz()
+            elif messagebox.askokcancel("Polling rate", "First-time setup: changing the polling rate needs HIDUSBF, "
+                                        "a free tool that comes with this app." + NL + NL +
+                                        "1. In its window, press Install Service." + NL + "2. Close that window." + NL +
+                                        "3. Click the rate here again." + NL + NL +
+                                        "Open it now? Windows will ask for permission."):
+                self.open_hidusbf()
             return
         try:
             self.log_at = os.path.getsize(POLLING_LOG)
@@ -449,7 +498,19 @@ class App:
         self.say("Stopped. The Xbox controllers are gone.")
 
     def setup_driver(self):
-        """Opens a console that downloads the driver package and starts its installer."""
+        """Opens the driver's installer. Without the packed one, a console downloads it first."""
+        if xbox_driver_installed():
+            messagebox.showinfo("Xbox controller driver", "It's already installed. There's nothing to do.")
+            return
+        packed = os.path.join(HERE, "ViGEmBusSetup_x64.msi")
+        if os.path.exists(packed):
+            try:
+                subprocess.Popen(["msiexec", "/i", packed])
+                self.installing = True
+                self.say("Follow the driver's installer to the end, and say Yes when Windows asks.")
+            except OSError as error:
+                messagebox.showerror("Couldn't start", str(error))
+            return
         try:
             subprocess.Popen(["cmd", "/c", python_exe(), SCRIPT, "--install-driver", "&", "pause"],
                              cwd=HERE, creationflags=0x00000010)      # its own console window
@@ -475,6 +536,10 @@ class App:
         if not messagebox.askokcancel("1000 Hz polling", steps + "HIDUSBF is by LordOfMice (SweetLow): github.com/LordOfMice/hidusbf" + NL + NL +
                                       "Open HIDUSBF now? Windows will ask for permission."):
             return
+        self.open_hidusbf()
+
+    def open_hidusbf(self):
+        packed = os.path.join(HERE, "hidusbf.zip")
         try:
             folder = os.path.join(HERE, "hidusbf")
             setup = os.path.join(folder, "DRIVER", "Setup.exe")
