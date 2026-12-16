@@ -25,7 +25,7 @@ NO_WINDOW = 0x08000000
 LOOK_EVERY_MS = 1000
 NL = chr(10)
 POLLING_LOG = os.path.join(HERE, "polling.log")
-DEFAULTS = os.path.join(HERE, "polling_defaults.json")      # adapter ID -> the rate ticked as its default
+DEFAULTS = os.path.join(HERE, "polling_defaults.json")      # adapter ID -> the rate last set on it
 RATE_OF = {1: "1000", 2: "500", 4: "250", 8: "125"}         # milliseconds between polls -> rate
 EMPTY = "#3a3d47"
 HIDUSBF_PAGE = "https://github.com/LordOfMice/hidusbf"
@@ -164,18 +164,12 @@ class App:
         rates = tk.Frame(frame, bg=CARD)
         rates.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         tk.Label(rates, text="Set polling:", bg=CARD, fg=DIM, font=("Segoe UI", 9)).pack(side="left")
-        rates.buttons, rates.boxes, rates.ticks = {}, {}, {}
+        rates.buttons = {}
         for rate in ("125", "250", "500", "1000"):
             pick = tk.Button(rates, text=rate, font=("Segoe UI", 9), width=7,
                              command=lambda rate=rate: self.choose(instance, rate))
             pick.pack(side="left", padx=(8, 0))
-            tick = tk.BooleanVar(self.root, False)
-            box = tk.Checkbutton(rates, variable=tick, bg=CARD, fg=TEXT, activebackground=CARD,
-                                 activeforeground=TEXT, selectcolor=EMPTY, padx=0, pady=0, bd=0,
-                                 command=lambda rate=rate: self.box_clicked(instance, rate))
-            box.pack(side="left", padx=(2, 0))
-            rates.buttons[rate], rates.boxes[rate], rates.ticks[rate] = pick, box, tick
-        tk.Label(rates, text="tick = default", bg=CARD, fg=DIM, font=("Segoe UI", 9)).pack(side="left", padx=(8, 0))
+            rates.buttons[rate] = pick
         frame.columnconfigure(0, weight=1)
         frame.pack(fill="x", pady=4)
         self.rows[instance] = (frame, name, info, button, rates, ports)
@@ -183,8 +177,7 @@ class App:
 
     def paint(self, instance, colour, text, button_text, enabled):
         frame, name, info, button, rates, ports = self.rows[instance]
-        for widget in (frame, name, info, ports, rates, rates.winfo_children()[0], rates.winfo_children()[-1],
-                       *rates.boxes.values()):
+        for widget in (frame, name, info, ports, rates, rates.winfo_children()[0]):
             widget.configure(bg=colour)
         info.configure(text=text)
         button.configure(text=button_text, state="normal" if enabled else "disabled")
@@ -258,21 +251,13 @@ class App:
         return text + (f"up to {best} a second" if best else "circle a stick to measure")
 
     def show_rate(self, instance):
-        """Checkmark the rate this adapter runs at, and tick the box of its default rate."""
+        """Checkmark the rate this adapter runs at."""
         live = self.live[instance] = RATE_OF.get(self.polling.polled_every(instance))
         rates = self.rows[instance][4]
         for rate, button in rates.buttons.items():
             on = rate == live
             button.configure(text=(chr(0x2713) + " " if on else "") + rate, bg="#2f9e55" if on else "SystemButtonFace",
                              fg=TEXT if on else "SystemButtonText")
-            rates.ticks[rate].set(self.defaults.get(instance) == rate)
-
-    def box_clicked(self, instance, rate):
-        if self.rows[instance][4].ticks[rate].get():
-            self.choose(instance, rate)
-        else:
-            self.save_default(instance, None)
-        self.show_rate(instance)
 
     def choose(self, instance, rate):
         """The rate you set is also the adapter's default, once it has really taken effect."""
@@ -280,7 +265,6 @@ class App:
             return
         if rate == self.live.get(instance):
             self.save_default(instance, rate)
-            self.show_rate(instance)
             return
         self.set_rate(instance, rate)
         if self.quiet_until:
@@ -290,12 +274,8 @@ class App:
         if self.defaults.get(instance) == rate:
             return
         number = self.order.index(instance) + 1
-        if rate:
-            self.defaults[instance] = rate
-            self.say(f"Adapter {number}: {rate} is now its default polling rate.")
-        else:
-            self.defaults.pop(instance, None)
-            self.say(f"Adapter {number}: no default polling rate.")
+        self.defaults[instance] = rate
+        self.say(f"Adapter {number}: {rate} is now its default polling rate.")
         try:
             with open(DEFAULTS, "w", encoding="utf-8") as f:
                 json.dump(self.defaults, f, indent=1)
