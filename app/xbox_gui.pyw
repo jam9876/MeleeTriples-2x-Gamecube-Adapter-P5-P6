@@ -669,6 +669,7 @@ class App:
             self.reporting.lift()
             self.reporting.focus_force()
             return
+        import report
         box = self.reporting = tk.Toplevel(self.root, bg=BG)
         box.title("Report a problem")
         box.resizable(False, False)
@@ -676,7 +677,7 @@ class App:
         tk.Label(box, text="Make a report file?", bg=BG, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
         tk.Label(box, text="It lists your Windows version, your adapters and what this app did lately. Your name is left out."
                            + NL + NL + "Nothing is sent by itself. Write what happened at the top, save it, then send the file "
-                           "to the person who gave you this app.",
+                           f"to {report.DISCORD} on Discord.",
                  bg=BG, fg=DIM, font=("Segoe UI", 10), justify="left", wraplength=400).pack(anchor="w", padx=18)
         on_desktop = tk.BooleanVar(box, False)
         tk.Label(box, text="It goes into the app's folder, which opens for you.", bg=BG, fg=DIM,
@@ -688,6 +689,13 @@ class App:
         make = tk.Button(row, text="Make the report", font=("Segoe UI", 10), padx=10,
                          command=lambda: self.answer_report(True, on_desktop.get()))
         make.pack(side="left")
+
+        def copy_name():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(report.DISCORD)
+            copy.configure(text="Copied!")
+        copy = tk.Button(row, text="Copy Discord name", font=("Segoe UI", 10), padx=10, command=copy_name)
+        copy.pack(side="left", padx=(8, 0))
         tk.Button(row, text="Cancel", font=("Segoe UI", 10), padx=10,
                   command=lambda: self.answer_report(False)).pack(side="left", padx=(8, 0))
         box.bind("<Escape>", lambda event: self.answer_report(False))
@@ -830,7 +838,7 @@ def main():
         log_error()
         root.withdraw()
         if messagebox.askyesno(TITLE, f"The app couldn't start:{NL}{error}{NL}{NL}Make a report file that you can send "
-                               "to the person who gave you this app?"):
+                               "to the app's maker? It says where."):
             make_report()
         return 1
     root.mainloop()

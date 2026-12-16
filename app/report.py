@@ -9,6 +9,7 @@ import re
 import sys
 import time
 
+DISCORD = "ice6379"      # who the reports go to
 TAIL = 12_000       # characters of each log: the newest part
 
 
@@ -34,7 +35,7 @@ def scrub(text):
 def build(version, facts, window_log, logs):
     """facts: (name, value) pairs. logs: (title, path) pairs."""
     lines = ["GameCube Adapter as Xbox Controllers - problem report",
-             "What happened? (write it here): ", "",
+             f"Send this file to {DISCORD} on Discord.", "", "What happened? (write it here): ", "",
              f"Made:     {time.strftime('%Y-%m-%d %H:%M:%S')}", f"App:      {version}",
              f"Windows:  {platform.platform()} {platform.machine()}", f"Python:   {sys.version.split()[0]}"]
     lines += [f"{name + ':':<9} {value}" for name, value in facts]
