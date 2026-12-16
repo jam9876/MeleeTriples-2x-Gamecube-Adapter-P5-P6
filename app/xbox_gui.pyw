@@ -28,6 +28,7 @@ POLLING_LOG = os.path.join(HERE, "polling.log")
 DEFAULTS = os.path.join(HERE, "polling_defaults.json")      # adapter ID -> the rate last set on it
 RATE_OF = {1: "1000", 2: "500", 4: "250", 8: "125"}         # milliseconds between polls -> rate
 EMPTY = "#3a3d47"
+PROJECT_PAGE = "https://github.com/jam9876/MeleeTriples-2x-Gamecube-Adapter-P5-P6"
 HIDUSBF_PAGE = "https://github.com/LordOfMice/hidusbf"
 BG, CARD, LIVE, TEXT, DIM = "#1e1f24", "#2b2d35", "#1f4d2e", "#f2f2f2", "#a8abb5"
 
@@ -140,6 +141,8 @@ class App:
                   command=self.thousand_hz).pack(side="left", padx=8)
         tk.Button(extras, text="Open Zadig (adapter driver)...", font=("Segoe UI", 9),
                   command=self.zadig).pack(side="left")
+        tk.Button(extras, text="GitHub", font=("Segoe UI", 9),
+                  command=lambda: webbrowser.open(PROJECT_PAGE)).pack(side="right", padx=(8, 0))
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self.tick()
 
