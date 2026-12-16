@@ -34,8 +34,10 @@ ICON = os.path.join(HERE, "icon.ico")
 POLLING_LOG = os.path.join(HERE, "polling.log")
 # Settings live with the user's other app data, not in the program's folder.
 DATA = os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "GameCubeAdapterToXbox")
-ERROR_LOG = os.path.join(DATA, "errors.log")
-CRASH_LOG = os.path.join(DATA, "crash.log")     # when Python itself goes down
+LOGS = os.path.join(HERE, "logs")                   # next to the program, easy to find
+ERROR_LOG = os.path.join(LOGS, "errors.log")
+CRASH_LOG = os.path.join(LOGS, "crash.log")         # when the whole program goes down, written as it happens
+LAST_CRASH = os.path.join(LOGS, "last-crash.log")   # the one before this start
 OLD_DEFAULTS = os.path.join(HERE, "polling_defaults.json")  # where versions before 1.0 kept them
 DEFAULTS = os.path.join(DATA, "polling_defaults.json")      # adapter ID -> the rate last set on it
 RATE_OF = {1: "1000", 2: "500", 4: "250", 8: "125"}         # milliseconds between polls -> rate
@@ -65,12 +67,38 @@ def load_defaults():
 def log_error():
     """This program has no console, so an unexpected error goes into a file."""
     try:
-        os.makedirs(DATA, exist_ok=True)
+        os.makedirs(LOGS, exist_ok=True)
         if os.path.exists(ERROR_LOG) and os.path.getsize(ERROR_LOG) > 500_000:
             os.remove(ERROR_LOG)
         with open(ERROR_LOG, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} version {VERSION}{NL}{traceback.format_exc()}{NL}")
     except OSError:
+        pass
+
+
+def watch_for_crashes():
+    """From here on a crash leaves its details in crash.log. True if the app crashed the last time."""
+    global crash_file
+    crashed = False
+    try:
+        os.makedirs(LOGS, exist_ok=True)
+        if os.path.exists(CRASH_LOG) and os.path.getsize(CRASH_LOG):
+            os.replace(CRASH_LOG, LAST_CRASH)
+            crashed = True
+        crash_file = open(CRASH_LOG, "w", encoding="utf-8")
+        faulthandler.enable(crash_file)
+    except OSError:
+        pass
+    return crashed
+
+
+def closed_normally():
+    """Windows errors that were recovered from are logged like crashes: forget them, the app got to its end."""
+    try:
+        faulthandler.disable()
+        crash_file.seek(0)
+        crash_file.truncate()
+    except (NameError, OSError):
         pass
 
 
@@ -84,7 +112,7 @@ def make_report(window_log="", adapters=(), on_desktop=False):
              ("HIDUSBF", "installed" if os.path.exists(hidusbf) else "not installed")]
     facts += [("Adapter", line) for line in adapters] or [("Adapter", "none seen")]
     path = report.save(report.build(VERSION, facts, window_log, [
-        ("Errors", ERROR_LOG), ("Crashes", CRASH_LOG), ("Polling rate changes", POLLING_LOG),
+        ("Errors", ERROR_LOG), ("Last crash", LAST_CRASH), ("Polling rate changes", POLLING_LOG),
         ("Setup", os.path.join(DATA, "setup.log"))]), on_desktop)
     subprocess.Popen(f'explorer /select,"{path}"')
     os.startfile(path)
@@ -789,19 +817,15 @@ def main():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GameCubeAdapterToXbox")
     except (ImportError, OSError, AttributeError):
         pass
-    crash_log = None
-    try:
-        os.makedirs(DATA, exist_ok=True)
-        crash_log = open(CRASH_LOG, "a", encoding="utf-8")
-        faulthandler.enable(crash_log)
-    except OSError:
-        pass
+    crashed = watch_for_crashes()
     root = tk.Tk()
     try:
         script = load_script()
         if not script.HAVE_USB:
             raise RuntimeError("This needs Windows.")
-        App(root, script)
+        app = App(root, script)
+        if crashed:
+            app.say("The app crashed the last time it ran. Press Report a problem to make a file about it that you can send.")
     except Exception as error:      # logged and shown, because this program has no console window
         log_error()
         root.withdraw()
@@ -810,6 +834,7 @@ def main():
             make_report()
         return 1
     root.mainloop()
+    closed_normally()
     return 0
 
 
