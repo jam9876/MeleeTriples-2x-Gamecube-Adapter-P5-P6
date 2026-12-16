@@ -109,6 +109,7 @@ class App:
         self.lines = queue.Queue()
         self.status = {}        # instance -> last lines the converting program said
         self.defaults = load_defaults()
+        self.pending = None     # (instance, rate) being set; becomes its default if it takes
         self.live = {}          # instance -> the rate it is polled at now
         self.checked = set()    # adapters already compared with their default since the app opened
         self.quiet_until = 0    # while a polling rate is being set
@@ -166,12 +167,12 @@ class App:
         rates.buttons, rates.boxes, rates.ticks = {}, {}, {}
         for rate in ("125", "250", "500", "1000"):
             pick = tk.Button(rates, text=rate, font=("Segoe UI", 9), width=7,
-                             command=lambda rate=rate: self.set_rate(instance, rate))
+                             command=lambda rate=rate: self.choose(instance, rate))
             pick.pack(side="left", padx=(8, 0))
             tick = tk.BooleanVar(self.root, False)
             box = tk.Checkbutton(rates, variable=tick, bg=CARD, fg=TEXT, activebackground=CARD,
                                  activeforeground=TEXT, selectcolor=EMPTY, padx=0, pady=0, bd=0,
-                                 command=lambda rate=rate: self.set_default(instance, rate))
+                                 command=lambda rate=rate: self.box_clicked(instance, rate))
             box.pack(side="left", padx=(2, 0))
             rates.buttons[rate], rates.boxes[rate], rates.ticks[rate] = pick, box, tick
         tk.Label(rates, text="tick = default", bg=CARD, fg=DIM, font=("Segoe UI", 9)).pack(side="left", padx=(8, 0))
@@ -266,26 +267,40 @@ class App:
                              fg=TEXT if on else "SystemButtonText")
             rates.ticks[rate].set(self.defaults.get(instance) == rate)
 
-    def set_default(self, instance, rate):
-        """A rate's box was clicked: make it the default and switch to it, or clear the default."""
+    def box_clicked(self, instance, rate):
+        if self.rows[instance][4].ticks[rate].get():
+            self.choose(instance, rate)
+        else:
+            self.save_default(instance, None)
+        self.show_rate(instance)
+
+    def choose(self, instance, rate):
+        """The rate you set is also the adapter's default, once it has really taken effect."""
+        if self.quiet_until:
+            return
+        if rate == self.live.get(instance):
+            self.save_default(instance, rate)
+            self.show_rate(instance)
+            return
+        self.set_rate(instance, rate)
+        if self.quiet_until:
+            self.pending = instance, rate
+
+    def save_default(self, instance, rate):
+        if self.defaults.get(instance) == rate:
+            return
         number = self.order.index(instance) + 1
-        ticks = self.rows[instance][4].ticks
-        on = ticks[rate].get()
-        if on:
+        if rate:
             self.defaults[instance] = rate
             self.say(f"Adapter {number}: {rate} is now its default polling rate.")
         else:
             self.defaults.pop(instance, None)
             self.say(f"Adapter {number}: no default polling rate.")
-        for other, tick in ticks.items():
-            tick.set(on and other == rate)
         try:
             with open(DEFAULTS, "w", encoding="utf-8") as f:
                 json.dump(self.defaults, f, indent=1)
         except OSError as error:
             self.say(f"The default couldn't be saved: {error.strerror}")
-        if on and rate != self.live.get(instance):
-            self.set_rate(instance, rate)
 
     def restore_default(self, instance):
         """Once per adapter after the app opens: go back to its default rate if it runs at another."""
@@ -335,9 +350,15 @@ class App:
         if done:
             self.say(done[-1].split(" RESULT ", 1)[1].strip())
             self.quiet_until = 0
+            if self.pending:
+                instance, rate = self.pending
+                if RATE_OF.get(self.polling.polled_every(instance)) == rate:
+                    self.save_default(instance, rate)
+                self.pending = None
         elif time.time() >= self.quiet_until:
             self.say("No answer from the polling tool. Try the rate again.")
             self.quiet_until = 0
+            self.pending = None
 
     # ---- starting and stopping ------------------------------------------------------------
     def press(self, instance):

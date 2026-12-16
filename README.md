@@ -37,9 +37,8 @@ The setup file can carry all of these; the window has a button for each driver.
   many times a second each adapter answers and how many of those answers carry new data. Set both
   adapters to 1000: some answer less often than they are asked (one tested adapter manages 500,
   another about 720), and asking more often still gets each update sooner. Two adapters with the same
-  serial number can swap saved rates when replugged, so use the same rate on both. A checkmark shows each
-  adapter's current rate; tick the box beside a rate to make it
-  the default, which the app brings back when it opens.
+  serial number can swap saved rates when replugged, so use the same rate on both. The rate you set is
+  checkmarked and becomes that adapter's default, which the app brings back when it opens.
 
 ## Files
 
