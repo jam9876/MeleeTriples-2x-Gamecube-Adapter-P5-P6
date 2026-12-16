@@ -192,6 +192,7 @@ class App:
         self.asking = None      # the "close or minimize?" box while it's open
         self.rows = {}          # instance -> widgets
         self.order = []         # instances in the order they were first seen: Adapter 1, 2, ...
+        self.games = None       # instance a game takes: the first in Windows' list. None unless there are two
         self.child = None       # the converting program
         self.active = None      # instance being converted
         self.lines = queue.Queue()
@@ -330,6 +331,7 @@ class App:
             present = dict(self.script.list_adapters())
         except OSError:
             present = {}
+        self.games = next(iter(present)) if len(present) > 1 else None
         self.show_step(present)
         for instance in [i for i in self.rows if i not in present]:
             self.rows.pop(instance)[0].destroy()
@@ -340,6 +342,7 @@ class App:
         for instance in sorted(present, key=lambda i: (i not in self.order, self.order.index(i) if i in self.order else i)):
             if instance not in self.rows:
                 self.row(instance)
+            self.show_use(instance)
             self.show_rate(instance)
             if self.restore_default(instance):
                 break
@@ -400,6 +403,14 @@ class App:
         self.guide_button.configure(text=step[1], command=step[2])
         self.guide_button.pack(side="right", padx=(12, 0))
         self.guide.pack(fill="x", padx=16, pady=(10, 0), before=self.box)
+
+    def show_use(self, instance):
+        """With two adapters, say which is for what. Melee Unlocked only ever tries the first one in Windows'
+        list (sorted by ID, so the USB port may not matter), and gets no adapter at all if that one is taken."""
+        text = f"Adapter {self.order.index(instance) + 1}"
+        if self.games is not None:
+            text += ":  for Melee Unlocked (P1-P4)" if instance == self.games else ":  use this one for P5 and P6"
+        self.rows[instance][1].configure(text=text)
 
     def show_rate(self, instance):
         """Checkmark the rate this adapter runs at."""
@@ -504,6 +515,13 @@ class App:
         if self.active == instance:
             self.stop()
         elif self.active is None:
+            if instance == self.games and not messagebox.askyesno(
+                    "Melee Unlocked needs this adapter",
+                    "Melee Unlocked can only use this adapter, not the other one. If you convert it, the game won't see "
+                    "the controllers on your other adapter." + NL + NL +
+                    "For Triples, plug Players 1-4 in here, plug Players 5 and 6 into the other adapter, and convert "
+                    "that one." + NL + NL + "Convert this one anyway?", default="no", icon="warning"):
+                return
             self.start(instance)
 
     def start(self, instance):
