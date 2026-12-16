@@ -9,7 +9,7 @@ import re
 import sys
 import time
 
-DISCORD = "ice6379"      # who the reports go to
+DISCORD = "ice_jam9876"      # who the reports go to
 TAIL = 12_000       # characters of each log: the newest part
 
 
