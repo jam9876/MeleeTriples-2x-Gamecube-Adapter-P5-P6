@@ -5,7 +5,7 @@
 *.zip
 *.whl
 *.iso
-GameCubeXboxSetup.bat
+GameCubeXboxSetup.*
 offline/
 hidusbf/
 __pycache__/

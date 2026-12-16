@@ -29,8 +29,8 @@ If a stick or trigger acts up, let go of everything, then hold X + Y + Start for
 
 ## Get it running
 
-Run `GameCubeXboxSetup.bat`. It installs the app, Python if it's missing, and a Desktop shortcut. The drivers
-have to be installed once on each PC: the window shows the next step, with a button for it, until everything is set.
+Run `GameCubeXboxSetup.exe`. It installs the app, a Start menu entry (and a Desktop shortcut if you want one), and Python and the Xbox controller
+driver if they're missing. If anything still has to be set up, the app shows the next step with a button for it.
 
 ## What it needs
 
@@ -56,10 +56,10 @@ The setup file can carry all of these.
 | `app/tray.py` | The icon by the clock |
 | `app/icon.ico` | The app's icon, drawn by `setup/make_icon.ps1` |
 | `app/xbox_launcher.cs` | Source of the small `.exe` that opens the window |
-| `setup/` | Builds the one-file setup |
+| `setup/` | Builds the installer |
 | `tests/test_xbox.py` | Checks that need no hardware: `py tests/test_xbox.py app/gamecube_xbox.py` |
 
-## Build the setup file
+## Build the installer
 
 Third-party files are not stored here. Put them in `app/`:
 

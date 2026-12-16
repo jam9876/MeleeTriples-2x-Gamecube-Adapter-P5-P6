@@ -30,7 +30,7 @@ static class Launcher
             }
             catch (Exception) { }
         }
-        MessageBox.Show("Python was not found. Run GameCubeXboxSetup.bat once; it installs Python.",
+        MessageBox.Show("Python was not found. Run GameCubeXboxSetup.exe once; it installs Python.",
                         "GameCube adapter as Xbox controllers");
         return 1;
     }
