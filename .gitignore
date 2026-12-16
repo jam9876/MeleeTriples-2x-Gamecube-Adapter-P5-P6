@@ -11,3 +11,4 @@ hidusbf/
 __pycache__/
 *.pyc
 polling.log
+polling_defaults.json

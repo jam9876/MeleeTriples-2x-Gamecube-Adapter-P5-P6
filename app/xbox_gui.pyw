@@ -6,6 +6,7 @@ is done by gamecube_xbox.py, started here as its own program so this window can 
 slow it down.
 """
 import importlib.util
+import json
 import os
 import queue
 import subprocess
@@ -24,6 +25,8 @@ NO_WINDOW = 0x08000000
 LOOK_EVERY_MS = 1000
 NL = chr(10)
 POLLING_LOG = os.path.join(HERE, "polling.log")
+DEFAULTS = os.path.join(HERE, "polling_defaults.json")      # adapter ID -> the rate ticked as its default
+RATE_OF = {1: "1000", 2: "500", 4: "250", 8: "125"}         # milliseconds between polls -> rate
 EMPTY = "#3a3d47"
 HIDUSBF_PAGE = "https://github.com/LordOfMice/hidusbf"
 BG, CARD, LIVE, TEXT, DIM = "#1e1f24", "#2b2d35", "#1f4d2e", "#f2f2f2", "#a8abb5"
@@ -34,6 +37,14 @@ def load_script():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_defaults():
+    try:
+        with open(DEFAULTS, encoding="utf-8") as f:
+            return {str(k): str(v) for k, v in json.load(f).items() if str(v) in RATE_OF.values()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def python_exe():
@@ -87,12 +98,19 @@ def look_at(script, instance, path):
 class App:
     def __init__(self, root, script):
         self.root, self.script = root, script
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import set_polling
+        self.polling = set_polling
         self.rows = {}          # instance -> widgets
         self.order = []         # instances in the order they were first seen: Adapter 1, 2, ...
         self.child = None       # the converting program
         self.active = None      # instance being converted
         self.lines = queue.Queue()
         self.status = {}        # instance -> last lines the converting program said
+        self.defaults = load_defaults()
+        self.live = {}          # instance -> the rate it is polled at now
+        self.checked = set()    # adapters already compared with their default since the app opened
         self.quiet_until = 0    # while a polling rate is being set
         self.log_at = 0         # where its part of polling.log starts
         self.fresh = {}         # instance -> new-data updates a second, the last ten readings
@@ -145,9 +163,15 @@ class App:
         rates = tk.Frame(frame, bg=CARD)
         rates.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         tk.Label(rates, text="Set polling:", bg=CARD, fg=DIM, font=("Segoe UI", 9)).pack(side="left")
-        for rate in ("125", "250", "500", "1000", "default"):
+        for rate in ("125", "250", "500", "1000"):
             tk.Button(rates, text=rate, font=("Segoe UI", 9), width=7,
                       command=lambda rate=rate: self.set_rate(instance, rate)).pack(side="left", padx=(6, 0))
+        ticked = tk.BooleanVar(self.root, False)
+        box = tk.Checkbutton(rates, text="Default", variable=ticked, font=("Segoe UI", 9), bg=CARD, fg=TEXT,
+                             activebackground=CARD, activeforeground=TEXT, selectcolor=EMPTY,
+                             command=lambda: self.set_default(instance, ticked.get()))
+        box.ticked = ticked
+        box.pack(side="left", padx=(10, 0))
         frame.columnconfigure(0, weight=1)
         frame.pack(fill="x", pady=4)
         self.rows[instance] = (frame, name, info, button, rates, ports)
@@ -155,7 +179,7 @@ class App:
 
     def paint(self, instance, colour, text, button_text, enabled):
         frame, name, info, button, rates, ports = self.rows[instance]
-        for widget in (frame, name, info, ports, rates, rates.winfo_children()[0]):
+        for widget in (frame, name, info, ports, rates, rates.winfo_children()[0], rates.winfo_children()[-1]):
             widget.configure(bg=colour)
         info.configure(text=text)
         button.configure(text=button_text, state="normal" if enabled else "disabled")
@@ -191,6 +215,9 @@ class App:
         for instance in sorted(present, key=lambda i: (i not in self.order, self.order.index(i) if i in self.order else i)):
             if instance not in self.rows:
                 self.row(instance)
+            self.show_rate(instance)
+            if self.restore_default(instance):
+                break
             if instance == self.active:
                 said = self.status.get(instance) or "Starting..."
                 if instance in self.speed:
@@ -224,6 +251,45 @@ class App:
         best = max(recent)
         text = f"Polling: {polls} a second.   New data: "
         return text + (f"up to {best} a second" if best else "circle a stick to measure")
+
+    def show_rate(self, instance):
+        """Checkmark the rate this adapter runs at, and tick Default if that is its default."""
+        live = self.live[instance] = RATE_OF.get(self.polling.polled_every(instance))
+        *buttons, box = self.rows[instance][4].winfo_children()[1:]
+        for button in buttons:
+            rate = button["text"].split()[-1]
+            on = rate == live
+            button.configure(text=(chr(0x2713) + " " if on else "") + rate, bg="#2f9e55" if on else "SystemButtonFace",
+                             fg=TEXT if on else "SystemButtonText")
+        box.ticked.set(live is not None and self.defaults.get(instance) == live)
+        box.configure(state="normal" if live else "disabled")
+
+    def set_default(self, instance, on):
+        number = self.order.index(instance) + 1
+        if on and self.live.get(instance):
+            self.defaults[instance] = self.live[instance]
+            self.say(f"Adapter {number}: {self.live[instance]} is now its default polling rate.")
+        else:
+            self.defaults.pop(instance, None)
+            self.say(f"Adapter {number}: no default polling rate.")
+        try:
+            with open(DEFAULTS, "w", encoding="utf-8") as f:
+                json.dump(self.defaults, f, indent=1)
+        except OSError as error:
+            self.say(f"The default couldn't be saved: {error.strerror}")
+
+    def restore_default(self, instance):
+        """Once per adapter after the app opens: go back to its default rate if it runs at another."""
+        if instance in self.checked or self.active is not None or not self.live.get(instance):
+            return False
+        self.checked.add(instance)
+        wanted = self.defaults.get(instance)
+        if wanted is None or wanted == self.live[instance]:
+            return False
+        self.say(f"Adapter {self.order.index(instance) + 1} runs at {self.live[instance]}; its default is {wanted}. "
+                 "Windows will ask for permission to change it.")
+        self.set_rate(instance, wanted)
+        return bool(self.quiet_until)
 
     def set_rate(self, instance, rate):
         if self.quiet_until:
