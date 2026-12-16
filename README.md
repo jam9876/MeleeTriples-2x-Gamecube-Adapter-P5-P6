@@ -13,6 +13,8 @@ Works with WUP-028 adapters and compatible ones (such as Mayflash) in **Wii U mo
 1. Open the app and press **Use as Xbox controllers** on the adapter you want. Each
    adapter shows its four ports: green is plugged in, yellow is a button being held.
 2. Then start Melee Unlocked (or your game).
+3. Press **Stop** or close the app to end; the Xbox controllers disappear. When you click the X, it asks
+   whether to close or to keep running in the tray.
 
 **Which adapter to convert:** Melee Unlocked only tries the first adapter in Windows' list, and doesn't
 fall back to the other one if that is taken. With two adapters plugged in, the app labels them: plug
@@ -20,8 +22,6 @@ Players 1-4 into the one marked for Melee Unlocked, and convert the other for Pl
 with a built-in serial number can stay first whichever USB port it's in.
 
 Melee Unlocked 1.0.77 and later can also read a second adapter by itself for Players 5 and 6, without this app.
-3. Press **Stop** or close the app to end; the Xbox controllers disappear. When you click the X, it asks
-   whether to close or to keep running in the tray.
 
 Windows allows four Xbox controllers at a time. Rumble is not passed on.
 
