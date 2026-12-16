@@ -12,13 +12,12 @@ static class Launcher
         string gui = Path.Combine(here, "xbox_gui.pyw");
         if (!File.Exists(gui))
         {
-            MessageBox.Show("Some of this program's files are missing. If you opened it from inside a zip, extract the whole folder first.",
+            MessageBox.Show("Keep this program in the same folder as xbox_gui.pyw and gamecube_xbox.py.",
                             "GameCube adapter as Xbox controllers");
             return 1;
         }
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string[] tries = { Path.Combine(here, "python", "pythonw.exe"),      // the portable version brings its own
-                           "pyw.exe", Path.Combine(local, "Programs", "Python", "Launcher", "pyw.exe"), "pythonw.exe" };
+        string[] tries = { "pyw.exe", Path.Combine(local, "Programs", "Python", "Launcher", "pyw.exe"), "pythonw.exe" };
         foreach (string exe in tries)
         {
             try

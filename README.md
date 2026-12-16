@@ -29,15 +29,12 @@ If a stick or trigger acts up, let go of everything, then hold X + Y + Start for
 
 ## Get it running
 
-Open `GameCube Adapter as Xbox Controllers.exe`. It's one file that brings everything, Python included, and
-can be copied to any 64-bit Windows 10 or 11 PC. The first time, it unpacks itself into
-`%LOCALAPPDATA%\GameCubeX2`; delete that folder and the file to remove it.
-
-The drivers have to be installed once on each PC. The window shows the next step, with a
-button for it, until everything is set.
+Run `GameCubeXboxSetup.bat`. It installs the app, Python if it's missing, and a Desktop shortcut. The drivers
+have to be installed once on each PC: the window shows the next step, with a button for it, until everything is set.
 
 ## What it needs
 
+The setup file can carry all of these.
 
 - **Python 3** (the app itself uses no extra packages)
 - **ViGEmBus**, the driver that creates the Xbox controllers
@@ -59,26 +56,28 @@ button for it, until everything is set.
 | `app/tray.py` | The icon by the clock |
 | `app/icon.ico` | The app's icon, drawn by `setup/make_icon.ps1` |
 | `app/xbox_launcher.cs` | Source of the small `.exe` that opens the window |
-| `setup/` | Builds the one-file app (`build_portable.py`, `onefile.cs`) and the older `.bat` installer (`build.py`) |
+| `setup/` | Builds the one-file setup |
 | `tests/test_xbox.py` | Checks that need no hardware: `py tests/test_xbox.py app/gamecube_xbox.py` |
 
-## Build the app file
+## Build the setup file
 
 Third-party files are not stored here. Put them in `app/`:
 
 - `ViGEmClient.dll` and `ViGEmBusSetup_x64.msi`, from the `vgamepad` package on PyPI
 - optional: `hidusbf.zip` from https://github.com/LordOfMice/hidusbf
 - optional: `zadig-2.9.exe` from https://zadig.akeo.ie
+- optional: the python.org Windows installer, in `app/offline/`
 
 Then, from this folder in a command prompt:
 
 ```
-py setup\build_portable.py
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /r:System.Windows.Forms.dll /win32icon:app\icon.ico "/out:app\GameCube Adapter as Xbox Controllers.exe" app\xbox_launcher.cs
+py setup\build.py
 ```
 
 ## Credits
 
-The app file can carry these, all unmodified:
+The setup file can carry these, all unmodified:
 
 - [HIDUSBF](https://github.com/LordOfMice/hidusbf) by LordOfMice (SweetLow). The author has put the
   binaries in the public domain and allows bundling them unmodified
