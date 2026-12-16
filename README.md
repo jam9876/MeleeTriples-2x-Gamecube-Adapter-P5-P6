@@ -1,8 +1,10 @@
 # GameCube Adapter to Xbox
 
-Use two GameCube controller adapters on one Windows PC. One adapter goes to a program that reads
-GameCube adapters itself; every controller on the other becomes an Xbox (XInput) controller that any
-game can use.
+Play Triples (3v3) in Melee Unlocked with two GameCube controller adapters on one Windows PC.
+
+Melee Unlocked reads one adapter itself, for Players 1-4. This app turns the controllers on the second
+adapter into Xbox (XInput) controllers, for Players 5 and 6. It also works with any other game that
+takes Xbox controllers.
 
 Works with WUP-028 adapters and compatible ones (such as Mayflash) in **Wii U mode**.
 
@@ -10,7 +12,7 @@ Works with WUP-028 adapters and compatible ones (such as Mayflash) in **Wii U mo
 
 1. Open the app and press **Use as Xbox controllers** on the adapter you want. Hold A on a controller
    to see which adapter it is plugged into.
-2. Start the game that uses the other adapter afterwards, so it can't take the one you picked.
+2. Then start Melee Unlocked (or your game), so it takes the other adapter and not the one you picked.
 3. Press **Stop** or close the window to end; the Xbox controllers disappear.
 
 Windows allows four Xbox controllers at a time. Rumble is not passed on.
@@ -76,3 +78,5 @@ The setup file can carry these, all unmodified:
 - [Python](https://www.python.org) by the Python Software Foundation.
 
 They belong to their authors and keep their own licenses.
+
+Not affiliated with Melee Unlocked or Nintendo. No game files are included.
